@@ -1,0 +1,19 @@
+# Dados de demonstração
+
+`loggym-demo-historico.loggym` é um backup completo (formato público vigente) com o plano Push / Pull / Legs ativo e 20 treinos concluídos entre 09/10/2026 e 02/12/2026 (306 séries, carga progressiva). Não contém dados pessoais.
+
+## Importar no app
+
+1. Copie o arquivo para o aparelho (ex.: pasta Downloads). No emulador: `adb push docs/demo/loggym-demo-historico.loggym /sdcard/Download/`.
+2. Ajustes → Backup e restauração → Importar backup → escolha o arquivo.
+3. Confira o resumo e toque em **Substituir dados**. Todos os dados atuais do app são substituídos.
+
+## Gerar de novo com outra data final
+
+As janelas "últimos 7/30 dias" dependem da data da apresentação. Para o último treino cair perto dela:
+
+```powershell
+$env:LOGGYM_DEMO_OUT = "docs/demo/loggym-demo-historico.loggym"; $env:LOGGYM_DEMO_END = "2026-12-15"; ./gradlew testDebugUnitTest --tests com.loggym.demo.DemoBackupGenerator --rerun
+```
+
+`LOGGYM_DEMO_WEEKS` (padrão 8) controla o período. Sem `LOGGYM_DEMO_OUT`, o gerador é ignorado na suíte normal.
