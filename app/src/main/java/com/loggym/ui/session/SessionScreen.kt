@@ -1,8 +1,13 @@
 package com.loggym.ui.session
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -12,14 +17,20 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -79,6 +91,21 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
     }
     BackHandler(enabled = !state.exitReady) { viewModel.back() }
     var sessionMenu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val reorder = remember(listState, viewModel) {
+        SessionExerciseReorderState(listState, scope, haptic, viewModel::reorderExercises)
+    }
+    LaunchedEffect(state.busy, editingId, historyId, state.dialog) {
+        if (state.busy || editingId != null || historyId != null || state.dialog != null) reorder.cancelDrag()
+    }
+    LaunchedEffect(state.error) {
+        if (state.error != null) reorder.clearPendingCommit()
+    }
+    val displayedExercises = state.session?.let { reorder.displayedExercises(it.exercises) }.orEmpty()
+    val currentDisplayedIds by rememberUpdatedState(displayedExercises.map { it.id })
+    val persistedIds by rememberUpdatedState(state.session?.exercises?.map { it.id }.orEmpty())
 
     /** Leva os valores da folha ao ViewModel pelo mesmo caminho da digitação (debounce/protocolo S6). */
     fun applyDraft(exercise: SessionExercise, set: SessionSet, draft: SetDraft) {
@@ -155,8 +182,11 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-            contentPadding = PaddingValues(horizontal = LogGymSpacing.screen, vertical = LogGymSpacing.small)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = LogGymSpacing.screen, vertical = LogGymSpacing.small),
+        ) {
             if (state.isLoading) item { CircularProgressIndicator() }
             state.error?.let { error -> item {
                 Text(resources.getString(error), color = MaterialTheme.colorScheme.error)
@@ -171,49 +201,176 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                 Text(resources.getString(R.string.ui_nenhum_treino_em_andamento))
                 TextButton(onClick = viewModel::back, enabled = !state.busy) { Text(resources.getString(R.string.ui_voltar_a_home)) }
             }
-            if (session != null) session.exercises.forEachIndexed { exerciseIndex, exercise ->
-                item(key = "exercise-${exercise.id}") {
+            if (session != null) displayedExercises.forEachIndexed { exerciseIndex, exercise ->
+                item(key = SessionExerciseReorderState.exerciseKey(exercise.id)) {
                     var exerciseMenu by remember { mutableStateOf(false) }
-                    Column(Modifier.fillMaxWidth()) {
-                        if (exerciseIndex > 0) HorizontalDivider(Modifier.padding(vertical = LogGymSpacing.medium),
-                            color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(Modifier.fillMaxWidth().testTag("exercise-header-${exercise.id}"),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(exercise.name, Modifier.semantics { heading() },
-                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
-                                Text(resources.getString(R.string.session_prescription, exercise.target.summary(),
-                                    formatRest(exercise.target.rest.seconds)),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (exercise.exerciseId != null) IconButton(onClick = {
-                                viewModel.setHistoryOpen(true)
-                                focus.clearFocus(); keyboard?.hide(); historyId = exercise.id
-                            }, enabled = !state.busy) {
-                                Icon(painterResource(R.drawable.ic_history), stringResource(R.string.exercise_history_open, exercise.name))
-                            }
-                            Box {
-                                IconButton(onClick = { exerciseMenu = true }, enabled = !state.busy) {
-                                    Icon(Icons.Filled.MoreVert, stringResource(R.string.exercise_options, exercise.name))
-                                }
-                                DropdownMenu(expanded = exerciseMenu, onDismissRequest = { exerciseMenu = false }) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.clear_exercise_menu)) },
-                                        leadingIcon = { Icon(painterResource(R.drawable.ic_eraser), null) },
-                                        onClick = { exerciseMenu = false; viewModel.requestClearExercise(exercise.id) })
-                                }
-                            }
+                    val isDragging = reorder.draggedId == exercise.id
+                    val canReorder = displayedExercises.size > 1 && !state.busy
+                    val dragHandleDescription = stringResource(R.string.exercise_drag_handle, exercise.name)
+                    val moveUpLabel = stringResource(R.string.ui_mover_1_s_para_cima, exercise.name)
+                    val moveDownLabel = stringResource(R.string.ui_mover_1_s_para_baixo, exercise.name)
+                    val reorderActions = buildList {
+                        if (canReorder && exerciseIndex > 0) {
+                            add(CustomAccessibilityAction(moveUpLabel) { viewModel.moveExercise(exercise.id, -1); true })
                         }
-                        Spacer(Modifier.height(LogGymSpacing.small))
-                        Column(Modifier.testTag("exercise-footer-${exercise.id}")) {
-                            SetTilesRow(exercise, state.entries, state.busy, state.autoCompleting,
-                                onPrimary = { set ->
-                                    val entry = state.entries[set.id] ?: SetEntry.from(set)
-                                    if (!set.isCompleted && entry.readyToComplete(exercise.trackingType)) viewModel.toggle(set.id)
-                                    else { viewModel.interruptEditing(); editingId = set.id }
-                                },
-                                onEdit = { set -> viewModel.interruptEditing(); editingId = set.id },
-                                onRemove = { set -> viewModel.remove(set.id) },
-                                onAdd = { viewModel.add(exercise.id) })
+                        if (canReorder && exerciseIndex < displayedExercises.lastIndex) {
+                            add(CustomAccessibilityAction(moveDownLabel) { viewModel.moveExercise(exercise.id, 1); true })
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (isDragging) Modifier else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
+                            .zIndex(if (isDragging) 1f else 0f),
+                    ) {
+                        if (isDragging) {
+                            // Destaque discreto da posição de destino onde o exercício será solto.
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .padding(top = if (exerciseIndex > 0) LogGymSpacing.medium + 20.dp else 0.dp)
+                                    .background(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                        RoundedCornerShape(12.dp),
+                                    ),
+                            )
+                        }
+                        Column(Modifier.fillMaxWidth()) {
+                            if (exerciseIndex > 0) HorizontalDivider(
+                                Modifier.padding(top = LogGymSpacing.medium, bottom = 20.dp),
+                                color = if (isDragging) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
+                            )
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        if (isDragging) {
+                                            translationY = reorder.dragOffsetY
+                                            scaleX = 1.01f
+                                            scaleY = 1.01f
+                                        }
+                                    },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                                shadowElevation = if (isDragging) 6.dp else 0.dp,
+                                border = if (isDragging) BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                ) else null,
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Row(
+                                        Modifier.fillMaxWidth().testTag("exercise-header-${exercise.id}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("exercise-drag-${exercise.id}")
+                                                .semantics {
+                                                    contentDescription = dragHandleDescription
+                                                    if (reorderActions.isNotEmpty()) customActions = reorderActions
+                                                }
+                                                .pointerInput(exercise.id, canReorder) {
+                                                    if (!canReorder) return@pointerInput
+                                                    detectDragGesturesAfterLongPress(
+                                                        onDragStart = {
+                                                            focus.clearFocus()
+                                                            keyboard?.hide()
+                                                            viewModel.interruptEditing()
+                                                            reorder.startDrag(exercise.id, currentDisplayedIds)
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            reorder.dragBy(dragAmount.y)
+                                                        },
+                                                        onDragEnd = { reorder.endDrag(persistedIds) },
+                                                        onDragCancel = { reorder.cancelDrag() },
+                                                    )
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_drag_handle),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                                    alpha = if (canReorder) 1f else 0.38f,
+                                                ),
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                exercise.name,
+                                                Modifier.semantics { heading() },
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontSize = 20.sp,
+                                                    lineHeight = 26.sp,
+                                                ),
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            Text(
+                                                resources.getString(
+                                                    R.string.session_prescription,
+                                                    exercise.target.summary(),
+                                                    formatRest(exercise.target.rest.seconds),
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (exercise.exerciseId != null) IconButton(onClick = {
+                                            viewModel.setHistoryOpen(true)
+                                            focus.clearFocus(); keyboard?.hide(); historyId = exercise.id
+                                        }, enabled = !state.busy) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_exercise_history),
+                                                stringResource(R.string.exercise_history_open, exercise.name),
+                                            )
+                                        }
+                                        Box {
+                                            IconButton(onClick = { exerciseMenu = true }, enabled = !state.busy) {
+                                                Icon(Icons.Filled.MoreVert, stringResource(R.string.exercise_options, exercise.name))
+                                            }
+                                            DropdownMenu(expanded = exerciseMenu, onDismissRequest = { exerciseMenu = false }) {
+                                                if (displayedExercises.size > 1) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.exercise_move_up)) },
+                                                        enabled = exerciseIndex > 0 && !state.busy,
+                                                        onClick = { exerciseMenu = false; viewModel.moveExercise(exercise.id, -1) },
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.exercise_move_down)) },
+                                                        enabled = exerciseIndex < displayedExercises.lastIndex && !state.busy,
+                                                        onClick = { exerciseMenu = false; viewModel.moveExercise(exercise.id, 1) },
+                                                    )
+                                                }
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.clear_exercise_menu)) },
+                                                    leadingIcon = { Icon(painterResource(R.drawable.ic_eraser), null) },
+                                                    onClick = { exerciseMenu = false; viewModel.requestClearExercise(exercise.id) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(LogGymSpacing.small))
+                                    Column(Modifier.testTag("exercise-footer-${exercise.id}")) {
+                                        SetTilesRow(exercise, state.entries, state.busy, state.autoCompleting,
+                                            onPrimary = { set ->
+                                                val entry = state.entries[set.id] ?: SetEntry.from(set)
+                                                if (!set.isCompleted && entry.readyToComplete(exercise.trackingType)) viewModel.toggle(set.id)
+                                                else { viewModel.interruptEditing(); editingId = set.id }
+                                            },
+                                            onEdit = { set -> viewModel.interruptEditing(); editingId = set.id },
+                                            onRemove = { set -> viewModel.remove(set.id) },
+                                            onAdd = { viewModel.add(exercise.id) })
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -3,7 +3,9 @@ package com.loggym.ui.session
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,8 +39,8 @@ internal fun ExerciseTarget.tileGoal(): String = when (this) {
 
 /**
  * S11: séries como blocos tocáveis. A parte superior conclui a série em um toque quando os valores
- * estão completos (senão abre a folha de edição); a inferior sempre abre a folha. Conclusão e escrita
- * continuam no ViewModel; o bloco só apresenta [entry]/[set].
+ * estão completos (senão abre a folha de edição), e pressionar e segurar sempre abre a folha sem
+ * concluir; a inferior sempre abre a folha. Conclusão e escrita continuam no ViewModel.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -73,6 +75,7 @@ internal fun SetTilesRow(exercise: SessionExercise, entries: Map<Long, SetEntry>
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SetTile(exercise: SessionExercise, set: SessionSet, index: Int, entry: SetEntry, current: Boolean,
     busy: Boolean, onPrimary: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
@@ -107,7 +110,14 @@ private fun SetTile(exercise: SessionExercise, set: SessionSet, index: Int, entr
             shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
             border = if (current && !set.isCompleted) BorderStroke(2.dp, scheme.primary) else null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                .clickable(enabled = !busy, role = Role.Button, onClickLabel = primaryLabel, onClick = onPrimary)
+                .combinedClickable(
+                    enabled = !busy,
+                    role = Role.Button,
+                    onClickLabel = primaryLabel,
+                    onClick = onPrimary,
+                    onLongClickLabel = editLabel,
+                    onLongClick = onEdit,
+                )
                 .testTag("set-${set.id}-primary")
                 .semantics(mergeDescendants = true) {
                     contentDescription = primaryLabel

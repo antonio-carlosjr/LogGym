@@ -260,6 +260,9 @@
     <string name="set_reps_field">Repetições da série %1$d</string>
     <string name="set_duration_field">Duração da série %1$d, em segundos</string>
     <string name="exercise_options">Mais opções de %1$s</string>
+    <string name="exercise_drag_handle">Reordenar %1$s. Pressione e segure para arrastar</string>
+    <string name="exercise_move_up">Mover para cima</string>
+    <string name="exercise_move_down">Mover para baixo</string>
     <string name="session_options">Mais opções do treino</string>
     <string name="session_progress">%1$d/%2$d séries</string>
     <string name="session_save_retry">Falha ao salvar · Tentar de novo</string>

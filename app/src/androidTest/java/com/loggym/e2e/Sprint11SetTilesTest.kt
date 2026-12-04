@@ -60,4 +60,35 @@ class Sprint11SetTilesTest {
         compose.onAllNodesWithText("22,5 kg").assertCountEquals(2)
         compose.runOnIdle { assertEquals(listOf("primary-12", "edit-12", "add", "remove-13"), events) }
     }
+
+    @Test fun longPressOnPrimaryTileOpensEditorWithoutFiringPrimaryInLightAndDark() {
+        val dark = mutableStateOf(false)
+        val events = mutableListOf<String>()
+        val sets = listOf(SessionSet(12, 0, 24.0, 10, false))
+        val exercise = SessionExercise(1, 2, "Supino", emptySet(), 0,
+            ExerciseTarget.Repetitions(1, 8, 12, Duration.ofSeconds(60)), sets)
+        compose.setContent {
+            LogGymTheme(darkTheme = dark.value) {
+                Column(Modifier.width(320.dp)) {
+                    SetTilesRow(exercise, sets.associate { it.id to SetEntry.from(it) }, busy = false, completing = emptySet(),
+                        onPrimary = { events += "primary-${it.id}" }, onEdit = { events += "edit-${it.id}" },
+                        onRemove = { events += "remove-${it.id}" }, onAdd = { events += "add" })
+                }
+            }
+        }
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle {
+                dark.value = isDark
+                events.clear()
+            }
+            compose.onNodeWithTag("set-12-primary").performTouchInput { longClick() }
+            compose.runOnIdle { assertEquals(listOf("edit-12"), events) }
+
+            compose.onNodeWithTag("set-12-primary").performClick()
+            compose.runOnIdle { assertEquals(listOf("edit-12", "primary-12"), events) }
+
+            compose.onNodeWithTag("set-12-edit").performClick()
+            compose.runOnIdle { assertEquals(listOf("edit-12", "primary-12", "edit-12"), events) }
+        }
+    }
 }
