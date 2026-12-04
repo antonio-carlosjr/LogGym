@@ -243,3 +243,18 @@ Alternativa B aprovada e implementação autorizada em 27/10/2026: **32 pontos +
 Área total: Dev 1: 11; Dev 2: 10; Dev 3: 11. Ordem: regularização → baseline → tema/recursos → marca → telas → regressão/PR. Reserva para correções, sem novas funcionalidades/animações. Preservar S7 e originais A5 em commits separados. Mudança de escala do ícone exige aprovação prévia. Sem mudanças em Room/DataStore/backup/domínio. Estatísticas antes candidatas à S8 são adiadas, sem apagar a proposta histórica.
 
 [Contrato](decisoes/S8-identidade-a5.md), [implementação/evidências](S8-IMPLEMENTACAO.md) e [homologação humana pendente](HOMOLOGACAO-S8.md). Responsável homologa e faz merge manualmente; sem auto-merge/release.
+
+## Sprint 10 — estatísticas básicas no Histórico
+
+Planejamento aprovado em 04/12/2026: **16 pontos**, nível A. Implementação começa após o merge do PR #18 (S9).
+
+| Tarefa | Entrega | Pontos |
+| --- | --- | ---: |
+| S10-01 | Consultas agregadas no DAO e testes instrumentados (status, séries concluídas, identidade/tipo, exercício excluído) | 3 |
+| S10-02 | Contrato de domínio/repositório e testes JVM das regras e janelas com Clock | 2 |
+| S10-03 | Resumo geral na aba Histórico com estados de carregamento/vazio/erro | 5 |
+| S10-04 | Resumo por exercício no painel individual, sem afetar a execução | 2 |
+| S10-05 | Adaptação, TalkBack e regressão S3/S6/S7 | 3 |
+| S10-06 | RFs novos, rastreabilidade e roteiro de homologação | 1 |
+
+Ordem: consultas → contrato → telas → regressão/documentação. Sem mudanças em Room/DataStore/backup/domínio de escrita. Distribuição por área técnica a definir pelo responsável. [Contrato](decisoes/S10-estatisticas.md). Responsável homologa e faz merge manualmente; sem auto-merge/release.
