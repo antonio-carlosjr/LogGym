@@ -26,6 +26,15 @@ interface SessionDao {
     suspend fun getExerciseHistorySessions(exerciseId: Long, trackingType: com.loggym.domain.model.TrackingType,
         beforeStartedAt: Instant?, beforeId: Long?): List<SessionEntity>
 
+    /** RF-170: sessões finalizadas com ao menos uma série concluída da identidade/tipo. */
+    @Query("""
+        SELECT COUNT(DISTINCT s.id) AS sessionCount, MAX(s.started_at) AS lastStartedAt FROM sessions s
+        INNER JOIN session_exercises se ON se.session_id=s.id
+        INNER JOIN session_sets ss ON ss.session_exercise_id=se.id
+        WHERE s.status='COMPLETED' AND se.exercise_id=:exerciseId AND se.tracking_type=:trackingType AND ss.is_completed=1
+    """)
+    suspend fun getExerciseHistoryStats(exerciseId: Long, trackingType: com.loggym.domain.model.TrackingType): ExerciseHistoryStatsRow
+
     @Transaction
     @Query("""
         SELECT * FROM session_exercises WHERE session_id IN (:sessionIds)
@@ -195,3 +204,5 @@ interface SessionDao {
     @Query("DELETE FROM sessions WHERE id = :sessionId AND status = 'DRAFT'")
     suspend fun deleteDraft(sessionId: Long): Int
 }
+
+data class ExerciseHistoryStatsRow(val sessionCount: Int, val lastStartedAt: Instant?)
