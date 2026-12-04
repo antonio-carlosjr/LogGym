@@ -101,7 +101,9 @@ class Sprint6FlowTest {
     private fun openSet(index: Int, exercise: String) {
         val label = "Editar série $index de $exercise"
         waitFor(label)
-        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performClick()
+        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
+        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
         compose.waitForIdle()
     }
     private fun awaitCount(count: Int) { compose.waitUntil(10000) { draft().completedSetCount == count } }

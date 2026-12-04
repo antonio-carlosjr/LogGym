@@ -134,7 +134,9 @@ class Sprint3FlowTest {
     private fun openSet(index: Int, exercise: String) {
         val label = "Editar série $index de $exercise"
         compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performClick()
+        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
+        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
         compose.waitForIdle()
     }
     private fun typeIn(description: String, value: String) {

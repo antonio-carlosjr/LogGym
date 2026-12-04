@@ -56,8 +56,9 @@ internal fun SetEditorSheet(exercise: SessionExercise, set: SessionSet, index: I
     ModalBottomSheet(onDismissRequest = { onDismiss(SetDraft(weight, reps, duration, applyNext)) },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.testTag("set-editor-${set.id}")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = LogGymSpacing.screen)
-            .padding(bottom = LogGymSpacing.section), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
+        // Valores rolam; as ações principais ficam fixas no rodapé, visíveis mesmo em telas pequenas/teclado aberto.
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+            .padding(horizontal = LogGymSpacing.screen), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.set_number, index), Modifier.semantics { heading() },
@@ -91,24 +92,27 @@ internal fun SetEditorSheet(exercise: SessionExercise, set: SessionSet, index: I
                 }
             }
             error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            if (set.isCompleted) {
-                OutlinedButton(onClick = onUncomplete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.set_sheet_uncomplete))
+            if (!set.isCompleted) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onRemove, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(R.string.ui_remover_serie_1_s, index))
                 }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onRemove, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                        Text(stringResource(R.string.ui_remover_serie_1_s, index))
-                    }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { weight = ""; reps = ""; duration = "" }, enabled = editable,
-                        modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(Icons.Filled.Close, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.set_sheet_clear))
-                    }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { weight = ""; reps = ""; duration = "" }, enabled = editable,
+                    modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Filled.Close, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.set_sheet_clear))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
+            }
+        }
+        Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = LogGymSpacing.screen, vertical = LogGymSpacing.medium),
+                horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
+                if (set.isCompleted) {
+                    OutlinedButton(onClick = onUncomplete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text(stringResource(R.string.set_sheet_uncomplete))
+                    }
+                } else {
                     OutlinedButton(onClick = { onSave(draft) }, enabled = editable && error == null,
                         modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.set_sheet_save)) }
                     Button(onClick = { onComplete(draft) }, enabled = editable && error == null,
