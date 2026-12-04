@@ -14,12 +14,16 @@ import kotlinx.coroutines.test.runTest
 import org.junit.*
 import org.junit.Assert.*
 import java.io.IOException
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 
 class HistoryViewModelTest {
     @get:Rule val main = MainDispatcherRule()
     private val models = ViewModelStore()
     private val repository = FakeRepository()
+    private val now = Instant.parse("2026-12-04T12:00:00Z")
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
     private fun <T : ViewModel> retain(model: T): T = ViewModelProvider(models, object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST") override fun <R : ViewModel> create(modelClass: Class<R>): R = model as R
     })[model.javaClass]
@@ -27,7 +31,7 @@ class HistoryViewModelTest {
 
     @Test fun emptyHistoryAndRetryAfterLoadFailure() = runTest {
         repository.fail = true
-        val vm = retain(HistoryViewModel(repository))
+        val vm = retain(HistoryViewModel(repository, clock))
         assertTrue(vm.uiState.awaitFirst { it.failed }.sessions.isEmpty())
         repository.fail = false
         vm.retry()
@@ -35,6 +39,19 @@ class HistoryViewModelTest {
         assertTrue(state.sessions.isEmpty())
         repository.history.value = listOf(SessionSummary(1, "Plano", "A", Instant.EPOCH, Instant.EPOCH.plusSeconds(60)))
         assertEquals(1, vm.uiState.awaitFirst { it.sessions.isNotEmpty() }.sessions.single().id)
+    }
+
+    @Test fun overviewIsAbsentWithoutSessionsAndFollowsHistoryChanges() = runTest {
+        val vm = retain(HistoryViewModel(repository, clock))
+        assertNull(vm.uiState.awaitFirst { !it.isLoading }.overview)
+        val recent = SessionSummary(1, "Plano", "A", now.minusSeconds(3_600), now.minusSeconds(1_800))
+        val old = SessionSummary(2, "Plano", "B", now.minus(java.time.Duration.ofDays(20)), null)
+        repository.history.value = listOf(recent, old)
+        val overview = vm.uiState.awaitFirst { it.overview != null }.overview!!
+        assertEquals(2, overview.completedCount); assertEquals(1, overview.lastSevenDays); assertEquals(2, overview.lastThirtyDays)
+        assertEquals(1_800L, overview.averageDurationSeconds); assertEquals(recent, overview.lastSession)
+        repository.history.value = emptyList()
+        assertNull(vm.uiState.awaitFirst { it.sessions.isEmpty() && !it.isLoading }.overview)
     }
 
     @Test fun detailHidesMissingAndDraftSessionsAndExposesCompletedSnapshot() = runTest {
@@ -62,6 +79,8 @@ class HistoryViewModelTest {
     private class FakeRepository : SessionRepository {
         override suspend fun getExerciseHistoryPage(exerciseId: Long, trackingType: com.loggym.domain.model.TrackingType,
             cursor: com.loggym.domain.model.ExerciseHistoryCursor?) = com.loggym.domain.model.ExerciseHistoryPage(emptyList(), null)
+        override suspend fun getExerciseHistoryStats(exerciseId: Long, trackingType: com.loggym.domain.model.TrackingType) =
+            ExerciseHistoryStats(0, null)
         var fail = false
         val history = MutableStateFlow<List<SessionSummary>>(emptyList())
         val session = MutableStateFlow<Session?>(null)

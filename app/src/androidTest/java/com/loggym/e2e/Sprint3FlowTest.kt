@@ -40,6 +40,8 @@ class Sprint3FlowTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         click("Histórico")
         waitFor("Você ainda não finalizou nenhum treino.")
+        // RF-169: sem sessões finalizadas, o resumo não exibe zeros no lugar do estado vazio.
+        assertTrue(compose.onAllNodesWithTag("history-summary").fetchSemanticsNodes().isEmpty())
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         click("Planos")
         click("Novo plano")
@@ -79,6 +81,12 @@ class Sprint3FlowTest {
         click("Finalizar treino")
         click("Finalizar")
         click("Histórico")
+        // RF-169: resumo fixo acima da lista, calculado só com a sessão finalizada.
+        waitFor("Resumo")
+        compose.onNodeWithTag("history-summary-total").assert(hasText("1"))
+        compose.onNodeWithTag("history-summary-7").assert(hasText("1"))
+        compose.onNodeWithTag("history-summary-30").assert(hasText("1"))
+        compose.onNodeWithTag("history-summary-last").assert(hasText("Último: Treino misto S3", substring = true))
         click("Treino misto S3")
         waitFor("Registro somente leitura")
         waitFor("Carga: 0 kg")

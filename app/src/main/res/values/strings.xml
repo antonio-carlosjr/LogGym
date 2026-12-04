@@ -42,6 +42,15 @@
     <string name="history_read_only">Registro somente leitura</string>
     <string name="history_duration">Duração: %1$d min %2$d s</string>
     <string name="history_duration_unknown">Duração não disponível</string>
+    <string name="history_summary_title">Resumo</string>
+    <string name="history_summary_total">Treinos</string>
+    <string name="history_summary_last_7">Últimos 7 dias</string>
+    <string name="history_summary_last_30">Últimos 30 dias</string>
+    <string name="history_summary_average">Duração média</string>
+    <string name="history_summary_minutes">%1$d min</string>
+    <string name="history_summary_seconds">%1$d s</string>
+    <string name="history_summary_unavailable">—</string>
+    <string name="history_summary_last">Último: %1$s · %2$s</string>
     <string name="history_set_weight">Carga: %1$s kg</string>
     <string name="history_set_reps">Repetições: %1$s</string>
     <string name="history_set_duration">Duração: %1$s s</string>
@@ -197,6 +206,10 @@
     <plurals name="incomplete_sets">
         <item quantity="one">%1$d série será salva com campos vazios.</item>
         <item quantity="other">%1$d séries serão salvas com campos vazios.</item>
+    </plurals>
+    <plurals name="exercise_history_stats">
+        <item quantity="one">%1$d sessão · última em %2$s</item>
+        <item quantity="other">%1$d sessões · última em %2$s</item>
     </plurals>
     <plurals name="exercise_count">
         <item quantity="one">%1$d exercício</item>
