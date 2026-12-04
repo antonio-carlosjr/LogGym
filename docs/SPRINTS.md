@@ -157,3 +157,7 @@ Solicitada pelo responsável em 10/11/2026; pontuação a definir. Prioridade: r
 ## Sprint 10 — estatísticas básicas no Histórico
 
 Planejamento aprovado pelo responsável em 04/12/2026: **16 pontos**, somente nível A (contagens, frequência e duração). Resumo geral fixo e compacto no topo da aba Histórico (total de treinos, últimos 7 e 30 dias em janela móvel, duração média e último treino) e resumo por exercício no painel individual (sessões e última execução). Sem recordes/melhor marca, gráficos, volume ou estatísticas musculares; seção 18 da especificação inalterada. Somente leitura: sem mudanças em Room v3, DataStore, backup v2 ou protocolos. Implementação começa após o merge do PR #18 (S9). [Contrato](decisoes/S10-estatisticas.md). Responsável homologa e faz merge manualmente; sem auto-merge/release.
+
+## Sprint 11 — execução do treino em blocos de série
+
+Solicitada pelo responsável em 04/12/2026 a partir de capturas de referência; pontuação a definir. Séries viram blocos tocáveis (um toque conclui a série prevista), edição em folha inferior com atalhos e −/+, descanso em cartão flutuante e Finalizar na barra superior. Sem mudanças de dados, domínio ou protocolos. [Contrato](decisoes/S11-execucao-em-blocos.md). Responsável homologa e faz merge manualmente; sem auto-merge/release.

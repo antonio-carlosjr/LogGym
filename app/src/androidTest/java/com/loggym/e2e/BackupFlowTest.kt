@@ -40,8 +40,10 @@ class BackupFlowTest {
             plans.addExerciseToWorkout(workout, exercise, ExerciseTarget.Repetitions(2, 8, 12, Duration.ofSeconds(37)))
         }
         click("Iniciar")
-        compose.onAllNodesWithContentDescription("Carga da série 1, em kg").onFirst().performTextInput("22,5")
-        compose.onAllNodesWithContentDescription("Repetições da série 1").onFirst().performTextInput("0")
+        openSet(1, "Movimento backup")
+        typeIn("Carga da série 1, em kg", "22,5"); typeIn("Repetições da série 1", "0")
+        // Salvar entrega à fila com debounce; a exportação deve drenar a escrita pendente.
+        click("Salvar")
         compose.runOnIdle { backup.prepareExport(BackupMode.FULL) }
         compose.activityRule.scenario.recreate()
         waitStep(BackupStep.DESTINATION)
@@ -65,7 +67,7 @@ class BackupFlowTest {
             runBlocking { coordinator.capture {} }
             compose.activityRule.scenario.recreate()
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); click("Retomar")
-            compose.onAllNodesWithText("22,5").onFirst().assertExists()
+            compose.onAllNodesWithText("22,5 kg").onFirst().assertExists()
             assertEquals(draft, runBlocking { sessions.observeDraft().first() })
         } finally { file.delete() }
     }
@@ -84,5 +86,19 @@ class BackupFlowTest {
         }
         val node = compose.onAllNodes(match and hasClickAction() and isEnabled()).onFirst()
         runCatching { node.performScrollTo() }; node.performClick(); compose.waitForIdle()
+    }
+    /** S11: a parte inferior do bloco abre a folha de edição da série. */
+    private fun openSet(index: Int, exercise: String) {
+        val label = "Editar série $index de $exercise"
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
+        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+    private fun typeIn(description: String, value: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(description).performTextInput(value)
+        compose.waitForIdle()
     }
 }

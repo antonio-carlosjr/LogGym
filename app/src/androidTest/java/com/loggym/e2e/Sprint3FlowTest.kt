@@ -64,21 +64,22 @@ class Sprint3FlowTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         click("Iniciar")
-        waitFor("Carga da série 1, em kg")
-        compose.onAllNodesWithContentDescription("Carga da série 1, em kg").onFirst().performTextInput("0")
-        compose.onAllNodesWithContentDescription("Repetições da série 1").onFirst().performTextInput("0")
-        click("Concluir série 1 de Agachamento livre")
-        waitFor("Duração da série 1, em segundos")
-        compose.onAllNodesWithContentDescription("Duração da série 1, em segundos").onFirst().performTextInput("45")
-        click("Concluir série 1 de Prancha S3")
+        openSet(1, "Agachamento livre")
+        typeIn("Carga da série 1, em kg", "0"); typeIn("Repetições da série 1", "0")
+        click("Concluir série")
+        openSet(1, "Prancha S3")
+        typeIn("Duração da série 1, em segundos", "45")
+        click("Concluir série")
+        // Sem duração, o toque no bloco abre a folha; concluir assim gera série incompleta.
         click("Concluir série 2 de Prancha S3")
+        click("Concluir série")
         compose.waitUntil(10_000) { runBlocking { sessions.observeDraft().first()?.completedSetCount == 3 } }
-        click("Finalizar treino")
+        click("Finalizar")
         waitFor("3 séries não concluídas serão excluídas.")
         waitFor("1 série será salva com campos vazios.")
         click("Cancelar")
         assertNotNull(runBlocking { sessions.observeDraft().first() })
-        click("Finalizar treino")
+        click("Finalizar")
         click("Finalizar")
         click("Histórico")
         // RF-169: resumo fixo acima da lista, calculado só com a sessão finalizada.
@@ -129,4 +130,18 @@ class Sprint3FlowTest {
         compose.waitForIdle()
     }
     private fun type(text: String) { compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text); compose.waitForIdle() }
+    /** S11: a parte inferior do bloco abre a folha de edição da série. */
+    private fun openSet(index: Int, exercise: String) {
+        val label = "Editar série $index de $exercise"
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
+        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+    private fun typeIn(description: String, value: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(description).performTextInput(value)
+        compose.waitForIdle()
+    }
 }

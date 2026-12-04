@@ -56,15 +56,16 @@ class Sprint4FlowTest {
         click("Usar padrão (3 × 30 s, 1:30)")
         compose.onNodeWithText("Segundos").performTextReplacement("37")
         click("Salvar"); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); click("Iniciar")
-        waitFor("Carga da série 1, em kg")
-        compose.onAllNodesWithContentDescription("Carga da série 1, em kg").onFirst().performTextInput("0")
-        compose.onAllNodesWithContentDescription("Repetições da série 1").onFirst().performTextInput("0")
+        openSet(1, "Agachamento livre")
+        typeIn("Carga da série 1, em kg", "0"); typeIn("Repetições da série 1", "0")
         runBlocking { preferences.setThemeMode(ThemeMode.DARK) }
-        compose.onAllNodesWithText("0").assertCountEquals(2)
-        click("Concluir série 1 de Agachamento livre")
-        waitFor("Duração da série 1, em segundos")
-        compose.onAllNodesWithContentDescription("Duração da série 1, em segundos").onFirst().performTextInput("45")
-        click("Concluir série 1 de Prancha S4")
+        // A troca de tema não perde o rascunho da folha.
+        compose.onNodeWithContentDescription("Carga da série 1, em kg").assertTextEquals("0")
+        compose.onNodeWithContentDescription("Repetições da série 1").assertTextEquals("0")
+        click("Concluir série")
+        openSet(1, "Prancha S4")
+        typeIn("Duração da série 1, em segundos", "45")
+        click("Concluir série")
         compose.waitUntil(10_000) {
             runBlocking { sessions.observeDraft().first()?.exercises?.sumOf { ex -> ex.sets.count { it.isCompleted } } == 2 }
         }
@@ -79,7 +80,7 @@ class Sprint4FlowTest {
         assertEquals(before.exercises[0].sets.map { it.id }, cleared.exercises[0].sets.map { it.id })
         click("Voltar e salvar"); click("Retomar")
         assertEquals(cleared, runBlocking { sessions.observeDraft().first()!! })
-        click("Finalizar treino"); click("Finalizar")
+        click("Finalizar"); click("Finalizar")
         click("Histórico"); click("Misto S4"); waitFor("Duração: 45 s")
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); click("Configurações")
         click("Claro"); click("Usar valores do último treino")
@@ -118,4 +119,18 @@ class Sprint4FlowTest {
         compose.waitForIdle()
     }
     private fun type(text: String) { compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text); compose.waitForIdle() }
+    /** S11: a parte inferior do bloco abre a folha de edição da série. */
+    private fun openSet(index: Int, exercise: String) {
+        val label = "Editar série $index de $exercise"
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
+        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+    private fun typeIn(description: String, value: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(description).performTextInput(value)
+        compose.waitForIdle()
+    }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.loggym.ui.theme.LogGymTheme
 import java.io.File
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -80,18 +81,32 @@ class SessionScreenTest {
         db.close()
     }
     private fun waitForScreen() = compose.waitUntil(10_000) {
-        compose.onAllNodesWithContentDescription("Duração da série 1, em segundos").fetchSemanticsNodes().isNotEmpty()
+        compose.onAllNodesWithContentDescription("Editar série 1 de Prancha").fetchSemanticsNodes().isNotEmpty()
     }
     private fun click(text: String) { compose.onNodeWithText(text).performClick() }
+    /** Com diálogo aberto, o "Finalizar" da barra fica desabilitado; só o do diálogo é clicável. */
+    private fun clickEnabled(text: String) { compose.onAllNodes(hasText(text) and isEnabled()).onFirst().performClick() }
     private fun scrollToSet(index: Int) {
         // A LazyColumn pode ainda não ter composto a série fora da tela.
         compose.onNode(hasScrollAction()).performScrollToNode(
-            hasContentDescription("Concluir série $index de Prancha"),
+            hasContentDescription("Editar série $index de Prancha"),
         )
     }
-    private fun completeSet(index: Int) {
+    /** S11: abre a folha da série e digita a duração. */
+    private fun typeDuration(index: Int, value: String) {
         scrollToSet(index)
-        compose.onNodeWithContentDescription("Concluir série $index de Prancha").performClick()
+        compose.onAllNodesWithContentDescription("Editar série $index de Prancha").onLast().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Duração da série $index, em segundos").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Duração da série $index, em segundos").performTextInput(value)
+    }
+    /** Toque no bloco conclui direto quando há valores; senão abre a folha, que conclui mesmo incompleta. */
+    private fun completeSet(index: Int) {
+        if (compose.onAllNodesWithText("Concluir série").fetchSemanticsNodes().isEmpty()) {
+            scrollToSet(index)
+            compose.onNodeWithContentDescription("Concluir série $index de Prancha").performClick()
+        }
+        compose.waitForIdle()
+        if (compose.onAllNodesWithText("Concluir série").fetchSemanticsNodes().isNotEmpty()) click("Concluir série")
         compose.waitUntil(10_000) {
             val state = vm.uiState.value
             !state.busy && state.session?.exercises?.single()?.sets?.get(index - 1)?.isCompleted == true
@@ -100,16 +115,16 @@ class SessionScreenTest {
 
     @Test fun timedSetAndIncompleteSetFinishWithWarningAndNullPreserved() {
         waitForScreen()
-        compose.onAllNodesWithContentDescription("Duração da série 1, em segundos")[0].performTextInput("45")
+        typeDuration(1, "45")
         completeSet(1)
-        compose.onAllNodesWithContentDescription("Duração da série 1, em segundos").onFirst().assertIsNotEnabled()
+        compose.onAllNodesWithContentDescription("Editar série 1 de Prancha").onFirst().assertIsSelected()
         completeSet(2)
-        val warning = hasText("Série marcada com campos incompletos.") and hasAnyAncestor(hasScrollAction())
+        val warning = hasText("Série 2: Série marcada com campos incompletos.") and hasAnyAncestor(hasScrollAction())
         compose.onNode(hasScrollAction()).performScrollToNode(warning)
         compose.onNode(warning).assertIsDisplayed()
-        click("Finalizar treino")
-        compose.onNodeWithText("1 série será salva com campos vazios.").assertIsDisplayed()
         click("Finalizar")
+        compose.onNodeWithText("1 série será salva com campos vazios.").assertIsDisplayed()
+        clickEnabled("Finalizar")
         compose.waitUntil(10_000) { left }
         runBlocking {
             val history = sessions.observeHistory().first()
@@ -122,13 +137,14 @@ class SessionScreenTest {
     }
     @Test fun backFlushesAndResumeRestoresDraftThenDiscardRequiresConfirmation() {
         waitForScreen()
-        compose.onAllNodesWithContentDescription("Duração da série 1, em segundos")[0].performTextInput("60")
+        typeDuration(1, "60")
+        click("Salvar")
         compose.onNodeWithContentDescription("Voltar e salvar").performClick()
         compose.waitUntil(10_000) { left }
         assertEquals(60, runBlocking { sessions.observeDraft().first()!!.exercises.single().sets[0].durationSeconds })
         click("Retomar teste")
         waitForScreen()
-        compose.onNodeWithText("60").assertExists()
+        compose.onNodeWithText("60/30 s").assertExists()
         compose.onNodeWithContentDescription("Mais opções do treino").performClick()
         click("Descartar treino")
         click("Cancelar")
@@ -154,6 +170,7 @@ class SessionScreenTest {
             compose.onNodeWithText("Pular").assertIsDisplayed()
             scrollToSet(2)
             compose.onNodeWithContentDescription("Concluir série 2 de Prancha").assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
             compose.onNodeWithTag("rest-banner").assertIsDisplayed()
             val bounds = compose.onNodeWithText("Pular").fetchSemanticsNode().boundsInRoot
             val minimum = 48 * context.resources.displayMetrics.density - 1

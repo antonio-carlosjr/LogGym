@@ -1,0 +1,184 @@
+package com.loggym.ui.session
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.loggym.R
+import com.loggym.domain.logic.WeightFormat
+import com.loggym.domain.model.*
+import com.loggym.ui.components.CompactNumberField
+import com.loggym.ui.theme.LogGymSpacing
+import java.math.BigDecimal
+
+/** Valores digitados na folha; só chegam ao ViewModel ao salvar, concluir ou fechar. */
+internal data class SetDraft(val weight: String, val reps: String, val duration: String, val applyWeightToNext: Boolean)
+
+/**
+ * S11: edição de uma série em folha inferior, com atalhos de repetições/duração e passos de carga.
+ * Série concluída fica somente leitura até ser desmarcada, como na execução anterior (RF-80/RF-82).
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun SetEditorSheet(exercise: SessionExercise, set: SessionSet, index: Int, entry: SetEntry, busy: Boolean,
+    applyWeightDefault: Boolean, onDismiss: (SetDraft) -> Unit, onSave: (SetDraft) -> Unit, onComplete: (SetDraft) -> Unit,
+    onUncomplete: () -> Unit, onRemove: () -> Unit) {
+    val timed = exercise.trackingType == TrackingType.TIME
+    var weight by remember(set.id, set.isCompleted) { mutableStateOf(entry.weight) }
+    var reps by remember(set.id, set.isCompleted) { mutableStateOf(entry.reps) }
+    var duration by remember(set.id, set.isCompleted) { mutableStateOf(entry.duration) }
+    var applyNext by remember(set.id) { mutableStateOf(applyWeightDefault) }
+    val draft = SetDraft(weight, reps, duration, applyNext)
+    val error = try { SetEntry(weight, reps, duration).values(exercise.trackingType); null }
+        catch (e: IllegalArgumentException) { (e as? SetInputException)?.messageId ?: R.string.invalid_weight }
+    val editable = !set.isCompleted && !busy
+    val hasNext = exercise.sets.dropWhile { it.id != set.id }.drop(1).any { !it.isCompleted }
+    // Lê os estados no momento do fechamento: a folha pode manter o primeiro lambda recebido.
+    ModalBottomSheet(onDismissRequest = { onDismiss(SetDraft(weight, reps, duration, applyNext)) },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.testTag("set-editor-${set.id}")) {
+        // Valores rolam; as ações principais ficam fixas no rodapé, visíveis mesmo em telas pequenas/teclado aberto.
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+            .padding(horizontal = LogGymSpacing.screen), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.set_number, index), Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge)
+                    Text(exercise.name + " · " + exercise.target.summary(), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (set.isCompleted) AssistChip(onClick = {}, enabled = false, label = { Text(stringResource(R.string.set_completed)) })
+            }
+            if (timed) {
+                SectionTitle(stringResource(R.string.set_sheet_duration))
+                QuickValues(durationChoices(exercise.target.durationSeconds), duration.toIntOrNull(),
+                    exercise.target.durationSeconds, editable) { duration = it.toString() }
+                Stepper(duration, { duration = it }, stringResource(R.string.set_duration_field, index),
+                    stringResource(R.string.set_sheet_duration), editable, KeyboardType.Number,
+                    { step(duration, -5, 1) }, { step(duration, 5, 1) }, "set-${set.id}-duration")
+            } else {
+                SectionTitle(stringResource(R.string.set_sheet_reps))
+                QuickValues(remember(set.id) { repChoices(exercise.target.repMax, entry.reps.toIntOrNull()) }, reps.toIntOrNull(), exercise.target.repMax, editable) { reps = it.toString() }
+                Stepper(reps, { reps = it }, stringResource(R.string.set_reps_field, index),
+                    stringResource(R.string.set_sheet_reps), editable, KeyboardType.Number,
+                    { step(reps, -1, 0) }, { step(reps, 1, 0) }, "set-${set.id}-reps")
+                SectionTitle(stringResource(R.string.set_sheet_weight))
+                Stepper(weight, { weight = it }, stringResource(R.string.set_weight_field, index),
+                    stringResource(R.string.set_sheet_weight), editable, KeyboardType.Decimal,
+                    { stepWeight(weight, BigDecimal("-2.5")) }, { stepWeight(weight, BigDecimal("2.5")) }, "set-${set.id}-weight")
+                if (editable && hasNext) Row(Modifier.fillMaxWidth().heightIn(min = LogGymSpacing.touchTarget),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.set_sheet_apply_next), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(applyNext, { applyNext = it }, modifier = Modifier.testTag("set-apply-next"))
+                }
+            }
+            error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (!set.isCompleted) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onRemove, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(R.string.ui_remover_serie_1_s, index))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { weight = ""; reps = ""; duration = "" }, enabled = editable,
+                    modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Filled.Close, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.set_sheet_clear))
+                }
+            }
+        }
+        Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = LogGymSpacing.screen, vertical = LogGymSpacing.medium),
+                horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
+                if (set.isCompleted) {
+                    OutlinedButton(onClick = onUncomplete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text(stringResource(R.string.set_sheet_uncomplete))
+                    }
+                } else {
+                    OutlinedButton(onClick = { onSave(draft) }, enabled = editable && error == null,
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.set_sheet_save)) }
+                    Button(onClick = { onComplete(draft) }, enabled = editable && error == null,
+                        modifier = Modifier.weight(1.4f).heightIn(min = 56.dp)) { Text(stringResource(R.string.set_sheet_complete)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.titleSmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickValues(values: List<Int>, current: Int?, goal: Int?, enabled: Boolean, onPick: (Int) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        values.forEach { value ->
+            val selected = value == current
+            val colors = if (selected) ButtonDefaults.buttonColors() else ButtonDefaults.outlinedButtonColors()
+            OutlinedButton(onClick = { onPick(value) }, enabled = enabled, shape = RoundedCornerShape(10.dp),
+                colors = colors, contentPadding = PaddingValues(0.dp),
+                border = BorderStroke(if (value == goal && !selected) 2.dp else 1.dp,
+                    if (value == goal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { this.selected = selected }) {
+                Text(value.toString(), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stepper(value: String, onChange: (String) -> Unit, description: String, unit: String, enabled: Boolean,
+    keyboard: KeyboardType, minus: () -> String, plus: () -> String, tag: String) {
+    val decrease = stringResource(R.string.set_sheet_decrease, unit)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
+        FilledTonalIconButton(onClick = { onChange(minus()) }, enabled = enabled, shape = CircleShape,
+            modifier = Modifier.size(56.dp).semantics { contentDescription = decrease }) {
+            Text("−", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clearAndSetSemantics {})
+        }
+        CompactNumberField(value, onChange, description, Modifier.weight(1f).testTag(tag), enabled,
+            keyboardType = keyboard, imeAction = ImeAction.Done)
+        FilledTonalIconButton(onClick = { onChange(plus()) }, enabled = enabled, shape = CircleShape,
+            modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.Add, stringResource(R.string.set_sheet_increase, unit)) }
+    }
+}
+
+/** 14 atalhos que sempre incluem o valor atual; 0–13 para metas baixas. */
+internal fun repChoices(goal: Int?, current: Int?): List<Int> {
+    val top = goal ?: 10
+    val anchor = current ?: top
+    if (top <= 13 && anchor <= 13) return (0..13).toList()
+    var start = maxOf(0, minOf(anchor - 2, top - 11))
+    if (anchor > start + 13) start = anchor - 11
+    return (start..start + 13).toList()
+}
+internal fun durationChoices(goal: Int?): List<Int> =
+    (listOf(15, 30, 45, 60, 90, 120) + listOfNotNull(goal)).distinct().sorted()
+internal fun step(text: String, delta: Int, min: Int): String {
+    val base = text.toIntOrNull() ?: return (if (delta > 0) maxOf(delta, min) else min).toString()
+    return (base + delta).coerceAtLeast(min).toString()
+}
+internal fun stepWeight(text: String, delta: BigDecimal): String {
+    val current = WeightFormat.parse(text)?.let { BigDecimal.valueOf(it) } ?: BigDecimal.ZERO
+    val next = (current + delta).max(BigDecimal.ZERO)
+    return WeightFormat.format(next.toDouble())
+}
