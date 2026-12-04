@@ -401,6 +401,41 @@ class SessionViewModelTest {
         assertNull(vm.uiState.value.dialog)
     }
 
+    @Test fun reorderAndMoveExercisePreserveBuffersRestAndDoNotTriggerAutoComplete() = runTest(dispatcher) {
+        runCurrent()
+        preferences.setAutoCompleteEnabled(true); runCurrent()
+        val timer = RestTimer(clock.instant(), clock.instant().plusSeconds(45))
+        repository.draft.value = repository.draft.value!!.copy(restTimer = timer); runCurrent()
+
+        vm.fieldFocused(10)
+        vm.edit(10) { it.copy(weight = "25", reps = "8") }
+        vm.moveExercise(1, 1); runCurrent()
+
+        assertEquals(listOf(2L, 1L), vm.uiState.value.session!!.exercises.map { it.id })
+        assertEquals(listOf(2L, 1L), repository.draft.value!!.exercises.map { it.id })
+        assertEquals("25", vm.uiState.value.entries[10L]!!.weight)
+        assertEquals("8", vm.uiState.value.entries[10L]!!.reps)
+        assertEquals(0, repository.completionCalls)
+        assertEquals(timer, repository.draft.value!!.restTimer)
+        assertEquals(45L, vm.uiState.value.remainingSeconds)
+
+        // Mover fora dos limites é ignorado com segurança
+        vm.moveExercise(2, -1); runCurrent()
+        assertEquals(listOf(2L, 1L), vm.uiState.value.session!!.exercises.map { it.id })
+
+        // Falha de persistência mantém ordem atual e sinaliza erro
+        repository.failWrites = true
+        vm.reorderExercises(listOf(1L, 2L)); runCurrent()
+        assertNotNull(vm.uiState.value.error)
+        assertEquals(listOf(2L, 1L), vm.uiState.value.session!!.exercises.map { it.id })
+
+        // Recupera após nova tentativa bem-sucedida
+        repository.failWrites = false
+        vm.reorderExercises(listOf(1L, 2L)); runCurrent()
+        assertNull(vm.uiState.value.error)
+        assertEquals(listOf(1L, 2L), vm.uiState.value.session!!.exercises.map { it.id })
+    }
+
     private class MutableClock(var now: Instant = Instant.parse("2026-10-22T12:00:00Z")) : Clock() {
         override fun instant() = now
         override fun getZone(): ZoneId = ZoneOffset.UTC
@@ -438,6 +473,15 @@ class SessionViewModelTest {
                     it.copy(weightKg = null, reps = null, durationSeconds = null, isCompleted = false)
                 })
             })
+            return true
+        }
+        override suspend fun reorderExercises(sessionId: Long, orderedSessionExerciseIds: List<Long>): Boolean {
+            check(!failWrites)
+            val session = draft.value ?: return false
+            if (session.id != sessionId) return false
+            val byId = session.exercises.associateBy { it.id }
+            if (orderedSessionExerciseIds.size != session.exercises.size || orderedSessionExerciseIds.toSet() != byId.keys) return false
+            draft.value = session.copy(exercises = orderedSessionExerciseIds.mapIndexed { idx, id -> byId.getValue(id).copy(position = idx) })
             return true
         }
         override fun observeHistory(): Flow<List<SessionSummary>> = flowOf(emptyList())

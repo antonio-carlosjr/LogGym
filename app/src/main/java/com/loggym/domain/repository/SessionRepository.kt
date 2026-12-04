@@ -40,6 +40,9 @@ interface SessionRepository {
     /** Limpa apenas a ocorrência do exercício em um rascunho, sem alterar séries ou descanso. */
     suspend fun clearExerciseSets(sessionExerciseId: Long): Boolean
 
+    /** Reordena os exercícios apenas do rascunho atual, sem alterar a ordem original do plano. */
+    suspend fun reorderExercises(sessionId: Long, orderedSessionExerciseIds: List<Long>): Boolean
+
     /** RF-92: encerra manualmente o descanso. */
     suspend fun skipRest(sessionId: Long)
 
