@@ -50,15 +50,22 @@ class Sprint6FlowTest {
         click("Pular por enquanto"); click("Configurações")
         compose.onNodeWithText("Concluir séries automaticamente").assertIsOff()
         click("Concluir séries automaticamente"); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); click("Retomar")
-        field("Repetições", 0).performImeAction()
+        // Salvar sem alteração efetiva não conclui (RF-162).
+        openSet(1, "Halter S6"); click("Salvar")
         assertEquals(0, draft().completedSetCount)
-        field("Carga (kg)", 0).performTextReplacement("22,5")
-        field("Carga (kg)", 0).performImeAction()
-        assertEquals(0, draft().completedSetCount)
-        field("Repetições", 0).performImeAction()
+        openSet(1, "Halter S6"); field("Carga (kg)", 0).performTextReplacement("22,5"); click("Salvar")
         awaitCount(1)
+        // Fechar a folha (Voltar) guarda os valores sem o evento de conclusão.
+        openSet(2, "Halter S6")
         field("Carga (kg)", 1).performTextReplacement("30")
         field("Repetições", 1).performTextReplacement("10")
+        // O primeiro Voltar pode só fechar o teclado; o seguinte fecha a folha.
+        repeat(2) {
+            if (compose.onAllNodes(hasTestTag("set-editor-${draft().exercises[0].sets[1].id}")).fetchSemanticsNodes().isNotEmpty()) {
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); compose.waitForIdle()
+            }
+        }
+        compose.waitUntil(10000) { draft().exercises[0].sets[1].weightKg == 30.0 }
         val rest = draft().restTimer
         click("Ver histórico de Halter S6")
         waitFor("Histórico de Halter S6")
@@ -68,24 +75,12 @@ class Sprint6FlowTest {
         waitFor("Histórico de Halter S6")
         compose.onNodeWithText("Carga: 0 kg").assertExists()
         click("Fechar histórico")
-        compose.onNodeWithText("30").assertExists(); compose.onNodeWithText("10").assertExists()
-        assertEquals(1, draft().completedSetCount); assertEquals(rest, draft().restTimer)
-        field("Carga (kg)", 1).performTextReplacement("30,")
-        click("Ver histórico de Halter S6"); waitFor("Histórico de Halter S6")
-        // The modal owns window focus; dispatch the real Back key without Espresso's Activity-root matcher.
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
-        compose.onNodeWithText("30,").assertExists()
+        waitFor("30 kg"); compose.onNodeWithText("10/8–12").assertExists()
         assertEquals(1, draft().completedSetCount); assertEquals(rest, draft().restTimer)
         compose.activityRule.scenario.recreate()
-        field("Carga (kg)", 1).performTextReplacement("30,5")
-        field("Repetições", 1).performClick()
-        field("Duração (s)", 0).performClick()
+        openSet(2, "Halter S6"); field("Carga (kg)", 1).performTextReplacement("30,5"); click("Salvar")
         awaitCount(2)
-        field("Duração (s)", 0).performImeAction()
-        assertEquals(2, draft().completedSetCount)
-        field("Duração (s)", 0).performTextReplacement("46")
-        field("Duração (s)", 0).performImeAction()
+        openSet(1, "Prancha S6"); field("Duração (s)", 0).performTextReplacement("46"); click("Salvar")
         awaitCount(3)
         val beforeClear = draft()
         click("Mais opções de Halter S6"); click("Limpar exercício"); click("Limpar")
@@ -93,22 +88,28 @@ class Sprint6FlowTest {
         assertEquals(beforeClear.restTimer, draft().restTimer)
         assertEquals(beforeClear.exercises[1], draft().exercises[1])
         compose.activityRule.scenario.recreate()
-        field("Repetições", 0).performImeAction()
-        assertEquals(1, draft().completedSetCount)
+        openSet(1, "Halter S6")
         field("Carga (kg)", 0).performTextReplacement("0")
         field("Repetições", 0).performTextReplacement("0")
-        field("Repetições", 0).performImeAction(); awaitCount(2)
-        click("Finalizar treino"); click("Finalizar")
+        click("Concluir série"); awaitCount(2)
+        click("Finalizar"); click("Finalizar")
         click("Histórico"); click("Misto S6")
         waitFor("Duração: 46 s")
         compose.onNodeWithText("Carga: 0 kg").assertExists()
+    }
+    /** S11: a parte inferior do bloco sempre abre a folha de edição da série. */
+    private fun openSet(index: Int, exercise: String) {
+        val label = "Editar série $index de $exercise"
+        waitFor(label)
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performClick()
+        compose.waitForIdle()
     }
     private fun awaitCount(count: Int) { compose.waitUntil(10000) { draft().completedSetCount == count } }
     private fun field(label: String, index: Int): SemanticsNodeInteraction {
         val suffix = when (label) { "Carga (kg)" -> "weight"; "Repetições" -> "reps"; else -> "duration" }
         val exercise = draft().exercises.first { it.trackingType == if (suffix == "duration") TrackingType.TIME else TrackingType.WEIGHT_REPS }
         val tag = "set-${exercise.sets[index].id}-$suffix"
-        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasTestTag(tag))
+        compose.waitUntil(5000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
         return compose.onNodeWithTag(tag)
     }
     private fun match(text: String) = hasText(text) or hasContentDescription(text)

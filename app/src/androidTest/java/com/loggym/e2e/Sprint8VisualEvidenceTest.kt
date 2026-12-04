@@ -75,7 +75,7 @@ class Sprint8VisualEvidenceTest {
         scrollTo("Backup e restauração"); capture("10-backup")
         click("Sobre backup e restauração"); capture("11-backup-info"); click("Entendi")
         click("Exportar backup"); capture("12-export-dialog"); back()
-        tab("home"); click("Retomar"); waitFor("Carga da série 1, em kg")
+        tab("home"); click("Retomar"); waitFor("Editar série 1 de Supino com halteres A5")
         val draft = runBlocking { sessions.observeDraft().first()!! }
         runBlocking { sessions.saveSetAndSetCompleted(draft.exercises[0].sets[0].id, SetValues(0.0, 0), false)
             sessions.saveSetAndSetCompleted(draft.exercises[0].sets[0].id, SetValues(0.0, 0), true) }
@@ -84,6 +84,7 @@ class Sprint8VisualEvidenceTest {
         click("Ver histórico de Supino com halteres A5"); waitFor("Histórico de Supino com halteres A5")
         capture("14-exercise-history"); click("Fechar histórico")
         assertEquals(rest, runBlocking { sessions.observeDraft().first()!!.restTimer })
+        openSet(2, "Supino com halteres A5")
         compose.onNodeWithTag("set-${draft.exercises[0].sets[1].id}-weight").performTextReplacement("-1")
         waitFor("Informe carga não negativa com até duas casas decimais."); capture("15-invalid-input")
         assertEquals(2, runBlocking { sessions.observeDraft().first()!!.completedSetCount })
@@ -119,5 +120,17 @@ class Sprint8VisualEvidenceTest {
         waitFor(text)
         val node = compose.onAllNodes(matching(text) and hasClickAction() and isEnabled() and !hasSetTextAction()).onFirst()
         runCatching { node.performScrollTo() }; node.assertIsDisplayed().performClick(); compose.waitForIdle()
+    }
+    /** S11: a parte inferior do bloco abre a folha de edição da série. */
+    private fun openSet(index: Int, exercise: String) {
+        val label = "Editar série $index de $exercise"
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performClick()
+        compose.waitForIdle()
+    }
+    private fun typeIn(description: String, value: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(description).performTextInput(value)
+        compose.waitForIdle()
     }
 }

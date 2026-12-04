@@ -90,11 +90,11 @@ class TimedExerciseFlowTest {
         click("Salvar")
         compose.waitUntil(10_000) { runBlocking { plans.observePlan(plan).first()!!.workouts.single().exercises.isNotEmpty() } }
         compose.onNodeWithContentDescription("Voltar").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Duração da série 1, em segundos").fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodesWithContentDescription("Duração da série 1, em segundos").onFirst().performTextInput("40")
-        click("Concluir série 1 de Prancha S2")
+        openSet(1, "Prancha S2")
+        typeIn("Duração da série 1, em segundos", "40")
+        click("Concluir série")
         compose.waitUntil(10_000) { runBlocking { sessions.observeDraft().first()?.completedSetCount == 1 } }
-        click("Finalizar treino")
+        click("Finalizar")
         click("Finalizar")
         compose.waitUntil(10_000) { finished }
         runBlocking {
@@ -110,6 +110,18 @@ class TimedExerciseFlowTest {
         val node = compose.onAllNodes(target).onFirst()
         runCatching { node.performScrollTo() }
         node.assertIsDisplayed().performClick()
+        compose.waitForIdle()
+    }
+    /** S11: a parte inferior do bloco abre a folha de edição da série. */
+    private fun openSet(index: Int, exercise: String) {
+        val label = "Editar série $index de $exercise"
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performClick()
+        compose.waitForIdle()
+    }
+    private fun typeIn(description: String, value: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(description).performTextInput(value)
         compose.waitForIdle()
     }
 }
