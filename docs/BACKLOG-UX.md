@@ -76,3 +76,7 @@ A S8 foi destinada à identidade A5 e consistência visual (32 pontos/7 de reser
 ## S9 — registro rápido e limpeza visual — 10/11/2026
 
 Solicitação do responsável: melhorar a entrada de cargas/repetições na execução e reduzir textos desnecessários. Escolhida a tabela compacta. [Escopo e limites](decisoes/S9-ux.md).
+
+## S10 — estatísticas básicas no Histórico — 04/12/2026
+
+A candidatura de estatísticas internas ao Histórico (S7/S8) foi planejada como S10, somente nível A: contagens, frequência em janela móvel e duração, sem recordes ou gráficos. [Contrato aprovado](decisoes/S10-estatisticas.md).
