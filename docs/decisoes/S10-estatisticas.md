@@ -84,3 +84,11 @@ Build, JVM, lint e instrumentados conforme README/CI. Homologação funcional e 
 2. ~~Resumo fixo ou recolhível~~ — **decidido em 04/12/2026: fixo e compacto, acima da lista de sessões**, rolando junto com ela; sem estado de expansão a preservar.
 3. ~~Janelas móveis ou de calendário~~ — **decidido em 04/12/2026: janelas móveis de 7 e 30 dias** (instante atual do Clock injetado menos 7/30 × 24 h, incluindo sessões cujo `started_at` está dentro do intervalo).
 4. ~~Pontuação e início~~ — **decidido em 04/12/2026: 16 pontos, conforme a tabela de tarefas; implementação começa somente após o merge do PR #18 (S9).**
+
+## Resultado da implementação (04/12/2026)
+
+- Entregue: resumo geral fixo e compacto como primeiro item da aba Histórico (treinos, duração média, últimos 7 e 30 dias, último treino), omitido sem sessões finalizadas; linha "N sessões · última em dd/MM/aaaa" sob o título do painel de histórico individual, omitida sem série concluída. RF-169 e RF-170 acrescentados à especificação e à rastreabilidade; [roteiro de homologação](../HOMOLOGACAO-S10.md).
+- Ajuste técnico ao contrato: o resumo geral é calculado em função pura de domínio (`HistoryStatistics`) sobre a lista de sessões finalizadas já observada pelo Histórico, com Clock injetado, em vez de nova consulta agregada; continua somente leitura e se atualiza com a lista. O resumo por exercício usa consulta agregada nova no `SessionDao`, carregada com a primeira página do painel.
+- Não alterado: Room v3 (sem migração), DataStore, backup v2, protocolos de escrita, execução, descanso e paginação do painel.
+- Verificação local (Windows, AVD Medium_Phone API 37): `assembleDebug testDebugUnitTest lintDebug` aprovados, 206 testes JVM sem falhas e lint com 0 erros (21 avisos preexistentes de versões e recursos). `connectedDebugAndroidTest`: 79 testes, 78 aprovados; a falha em `Sprint7NavigationTest.libraryQueryFilterSurviveTabsBackAndRecreation` (Voltar com teclado aberto deixa a Biblioteca) se repete com o código da `main` sem a S10, portanto é preexistente neste AVD e não relacionada ao Histórico. CI do PR registra o resultado em API 35.
+- Pendente: homologação humana conforme roteiro; TalkBack e capturas não executados por automação.

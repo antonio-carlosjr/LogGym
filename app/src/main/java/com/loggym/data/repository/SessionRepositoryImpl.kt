@@ -58,6 +58,13 @@ class SessionRepositoryImpl @Inject constructor(
         }, if (found.size > 25) page.last().let { com.loggym.domain.model.ExerciseHistoryCursor(it.startedAt, it.id) } else null)
     }
 
+    override suspend fun getExerciseHistoryStats(exerciseId: Long, trackingType: com.loggym.domain.model.TrackingType):
+        com.loggym.domain.model.ExerciseHistoryStats {
+        require(exerciseId > 0)
+        val row = sessionDao.getExerciseHistoryStats(exerciseId, trackingType)
+        return com.loggym.domain.model.ExerciseHistoryStats(row.sessionCount, row.lastStartedAt.takeIf { row.sessionCount > 0 })
+    }
+
     override suspend fun startSession(workoutId: Long): StartSessionResult = coordinator.write {
         sessionDao.getDraftId()?.let { return@write StartSessionResult.DraftAlreadyExists(it) }
         // Uma única leitura, fora da transação, para todo o novo rascunho.

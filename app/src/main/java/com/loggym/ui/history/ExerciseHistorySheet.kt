@@ -29,6 +29,7 @@ fun ExerciseHistorySheet(name: String, state: ExerciseHistoryUiState, onClose: (
             Text(stringResource(R.string.exercise_history_title, name), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.exercise_history_close)) }
         }
+        ExerciseHistoryStatsLine(state.stats, Modifier.padding(horizontal = 16.dp))
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(LogGymSpacing.screen),
             verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
             if (state.entries.isEmpty() && !state.loading && !state.failed) item { EmptyState(stringResource(R.string.exercise_history_empty)) }

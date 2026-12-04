@@ -11,7 +11,9 @@ import javax.inject.Inject
 
 data class ExerciseHistoryUiState(val exerciseId: Long? = null, val type: TrackingType? = null,
     val entries: List<ExerciseHistoryEntry> = emptyList(), val loading: Boolean = false,
-    val failed: Boolean = false, val nextCursor: ExerciseHistoryCursor? = null)
+    val failed: Boolean = false, val nextCursor: ExerciseHistoryCursor? = null,
+    /** RF-170: carregado com a primeira página; nulo até lá. */
+    val stats: ExerciseHistoryStats? = null)
 
 @HiltViewModel
 class ExerciseHistoryViewModel @Inject constructor(private val repository: SessionRepository) : ViewModel() {
@@ -38,8 +40,9 @@ class ExerciseHistoryViewModel @Inject constructor(private val repository: Sessi
         loading = viewModelScope.launch {
             try {
                 val page = repository.getExerciseHistoryPage(id, type, current.nextCursor)
+                val stats = current.stats ?: repository.getExerciseHistoryStats(id, type)
                 if (ticket == request) state.update { it.copy(entries = current.entries + page.entries,
-                    loading = false, nextCursor = page.nextCursor) }
+                    loading = false, nextCursor = page.nextCursor, stats = stats) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 if (ticket == request) state.update { it.copy(loading = false, failed = true) }

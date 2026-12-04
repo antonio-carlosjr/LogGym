@@ -1,6 +1,6 @@
 # Rastreabilidade funcional do LogGym
 
-Estado da implementação até a Sprint 8; homologação humana S8 pendente. Os links de testes indicam cobertura por cenário/grupo, não necessariamente um teste exclusivo para cada RF. Resultados e limites estão nos registros S3/S4/S5 e em [S6-IMPLEMENTACAO](S6-IMPLEMENTACAO.md). Homologação individual final S6, incluindo refinamentos visuais, confirmada no contexto do planejamento S7. Homologação funcional individual S7 aprovada em 27/10/2026, conforme confirmação do responsável de que todos os testes manuais estão validados, incluindo o refinamento do cadastro. Integração concluída pelo PR #16 com CI pós-merge aprovada; evidências em [S7-IMPLEMENTACAO](S7-IMPLEMENTACAO.md).
+Estado da implementação até a Sprint 10; homologações humanas S8 e S10 pendentes. Os links de testes indicam cobertura por cenário/grupo, não necessariamente um teste exclusivo para cada RF. Resultados e limites estão nos registros S3/S4/S5 e em [S6-IMPLEMENTACAO](S6-IMPLEMENTACAO.md). Homologação individual final S6, incluindo refinamentos visuais, confirmada no contexto do planejamento S7. Homologação funcional individual S7 aprovada em 27/10/2026, conforme confirmação do responsável de que todos os testes manuais estão validados, incluindo o refinamento do cadastro. Integração concluída pelo PR #16 com CI pós-merge aprovada; evidências em [S7-IMPLEMENTACAO](S7-IMPLEMENTACAO.md).
 
 Fotos (RF-135), distância (parte de RF-136) e kg/lb (RF-139) permanecem pendentes. RF-53/RF-142 incorporam a S4; RF-80 tem padrão manual com automação opcional conforme RF-162. RF-148 preserva chaves/infraestrutura; mudanças de catálogo futuras exigem migração/testes próprios. Backup público vigente v2; v1 externo é rejeitado, sem remover recuperação privada de undo S5.
 
@@ -191,3 +191,12 @@ Resultados reais e limitações em [S7-IMPLEMENTACAO](S7-IMPLEMENTACAO.md); [hom
 | RF-168 | Launcher adaptativo/round/monochrome e arte preservada | Manifest e vetores/mipmaps Android A5 | LogGymIdentityTest API 26/33, renderização de máscaras/tamanhos e homologação humana |
 
 RF-163–166 continuam com contratos da S7, sem novas animações. [Resultados S8](S8-IMPLEMENTACAO.md); [roteiro manual](HOMOLOGACAO-S8.md) pendente, sem presumir TalkBack, launcher OEM ou publicação.
+
+## Acréscimos S10
+
+| RF | Entrega | Código | Evidência |
+| --- | --- | --- | --- |
+| RF-169 | Resumo geral fixo no topo do Histórico | [HistoryStatistics](../app/src/main/java/com/loggym/domain/logic/HistoryStatistics.kt), [HistoryViewModel](../app/src/main/java/com/loggym/ui/history/HistoryViewModel.kt), [HistorySummary](../app/src/main/java/com/loggym/ui/history/HistorySummary.kt) | [HistoryStatisticsTest](../app/src/test/java/com/loggym/domain/logic/HistoryStatisticsTest.kt), [HistoryViewModelTest](../app/src/test/java/com/loggym/ui/history/HistoryViewModelTest.kt), [Sprint3FlowTest](../app/src/androidTest/java/com/loggym/e2e/Sprint3FlowTest.kt) |
+| RF-170 | Resumo do exercício no painel individual | [SessionDao](../app/src/main/java/com/loggym/data/local/dao/SessionDao.kt), [SessionRepositoryImpl](../app/src/main/java/com/loggym/data/repository/SessionRepositoryImpl.kt), [ExerciseHistoryViewModel](../app/src/main/java/com/loggym/ui/history/ExerciseHistoryViewModel.kt) | [ExerciseHistoryRepositoryTest](../app/src/sharedTest/java/com/loggym/data/repository/ExerciseHistoryRepositoryTest.kt), [ExerciseHistoryViewModelTest](../app/src/test/java/com/loggym/ui/history/ExerciseHistoryViewModelTest.kt) |
+
+[Contrato e resultados S10](decisoes/S10-estatisticas.md); [roteiro manual](HOMOLOGACAO-S10.md) pendente.

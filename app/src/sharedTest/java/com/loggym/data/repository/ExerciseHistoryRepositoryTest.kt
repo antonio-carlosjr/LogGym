@@ -72,6 +72,31 @@ class ExerciseHistoryRepositoryTest {
         assertEquals("Mesmo nome", before.entries.single().occurrences.single().name)
         assertEquals(37L, before.entries.single().occurrences.single().target.rest.seconds)
     }
+    @Test fun statsCountOnlyCompletedSessionsWithCompletedSetsOfTheSameIdentityAndType() = runBlocking {
+        assertEquals(ExerciseHistoryStats(0, null), repository.getExerciseHistoryStats(42, TrackingType.WEIGHT_REPS))
+        record(42, occurrences = 2) // duas ocorrências na mesma sessão contam uma vez
+        val latest = date.plusSeconds(3_600)
+        record(42, at = latest)
+        record(42, at = latest.plusSeconds(60), status = SessionStatus.DRAFT)
+        record(42, TrackingType.TIME, at = latest.plusSeconds(120))
+        record(43, at = latest.plusSeconds(180))
+        // Sessão finalizada parcialmente, sem série concluída do exercício: não conta.
+        val dao = db.sessionDao()
+        val partial = dao.insertSession(SessionEntity(status = SessionStatus.COMPLETED, sourcePlanId = null, planName = "P",
+            sourceWorkoutId = null, workoutName = "A", startedAt = latest.plusSeconds(240), finishedAt = latest.plusSeconds(300)))
+        val ex = dao.insertSessionExercise(SessionExerciseEntity(sessionId = partial, exerciseId = 42, exerciseName = "Mesmo nome",
+            muscleGroups = emptySet(), position = 0, targetSets = 1, repMin = 8, repMax = 12, restSeconds = 60))
+        dao.insertSet(SessionSetEntity(sessionExerciseId = ex, position = 0, weightKg = 20.0, reps = 10, isCompleted = false))
+        assertEquals(ExerciseHistoryStats(2, latest), repository.getExerciseHistoryStats(42, TrackingType.WEIGHT_REPS))
+        assertEquals(ExerciseHistoryStats(1, latest.plusSeconds(120)), repository.getExerciseHistoryStats(42, TrackingType.TIME))
+    }
+    @Test fun statsSurviveDeletionOfTheLibraryExercise() = runBlocking {
+        val exercises = ExerciseRepositoryImpl(db, db.exerciseDao())
+        val id = (exercises.createCustom(ExerciseDraft("Temporário")) as SaveExerciseResult.Saved).exerciseId
+        record(id)
+        exercises.deleteCustom(id)
+        assertEquals(ExerciseHistoryStats(1, date), repository.getExerciseHistoryStats(id, TrackingType.WEIGHT_REPS))
+    }
     @Test fun orderingUsesDateBeforeIdAndMissingIdentityNeverFallsBackToNames() = runBlocking {
         val newer = record(42, at = date.plusSeconds(1)); record(42)
         assertEquals(newer, repository.getExerciseHistoryPage(42, TrackingType.WEIGHT_REPS, null).entries.first().session.id)

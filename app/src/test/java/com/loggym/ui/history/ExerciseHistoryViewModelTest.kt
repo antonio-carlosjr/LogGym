@@ -31,6 +31,26 @@ class ExerciseHistoryViewModelTest {
         fail = false; vm.retry(); assertFalse(vm.uiState.value.failed); assertNull(vm.uiState.value.nextCursor)
         vm.more(); assertEquals(3, calls)
     }
+    @Test fun statsLoadOnceWithFirstPageAndRetryAfterFailure() = runTest {
+        var statsCalls = 0; var failStats = true
+        val stats = ExerciseHistoryStats(3, Instant.EPOCH)
+        val repository = object : StubSessionRepository() {
+            override suspend fun getExerciseHistoryPage(exerciseId: Long, trackingType: TrackingType, cursor: ExerciseHistoryCursor?) =
+                ExerciseHistoryPage(listOf(ExerciseHistoryEntry(SessionSummary(if (cursor == null) 1 else 2, "P", "A", Instant.EPOCH, Instant.EPOCH), emptyList())),
+                    if (cursor == null) ExerciseHistoryCursor(Instant.EPOCH, 1) else null)
+            override suspend fun getExerciseHistoryStats(exerciseId: Long, trackingType: TrackingType): ExerciseHistoryStats {
+                statsCalls++; if (failStats) throw java.io.IOException(); return stats
+            }
+        }
+        val vm = ExerciseHistoryViewModel(repository)
+        vm.open(42, TrackingType.WEIGHT_REPS)
+        assertTrue(vm.uiState.value.failed); assertNull(vm.uiState.value.stats); assertTrue(vm.uiState.value.entries.isEmpty())
+        failStats = false; vm.retry()
+        assertEquals(stats, vm.uiState.value.stats); assertEquals(1, vm.uiState.value.entries.size)
+        vm.more()
+        assertEquals(2, statsCalls); assertEquals(2, vm.uiState.value.entries.size); assertEquals(stats, vm.uiState.value.stats)
+        vm.close(); assertNull(vm.uiState.value.stats)
+    }
     @Test fun oldQueryCannotOverwriteNewSelectionAndClosingClearsState() = runTest {
         val gate = CompletableDeferred<Unit>()
         val repository = object : StubSessionRepository() {
