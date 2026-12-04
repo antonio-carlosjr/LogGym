@@ -308,8 +308,8 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                                 exercise.name,
                                                 Modifier.semantics { heading() },
                                                 style = MaterialTheme.typography.titleLarge.copy(
-                                                    fontSize = 20.sp,
-                                                    lineHeight = 26.sp,
+                                                    fontSize = 18.sp,
+                                                    lineHeight = 24.sp,
                                                 ),
                                                 fontWeight = FontWeight.Medium,
                                             )
@@ -328,7 +328,7 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                             focus.clearFocus(); keyboard?.hide(); historyId = exercise.id
                                         }, enabled = !state.busy) {
                                             Icon(
-                                                painterResource(R.drawable.ic_exercise_history),
+                                                painterResource(R.drawable.ic_history),
                                                 stringResource(R.string.exercise_history_open, exercise.name),
                                             )
                                         }

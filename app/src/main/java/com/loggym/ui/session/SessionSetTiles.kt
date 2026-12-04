@@ -15,14 +15,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import com.loggym.R
 import com.loggym.domain.logic.SetValues
 import com.loggym.domain.model.*
@@ -40,7 +46,8 @@ internal fun ExerciseTarget.tileGoal(): String = when (this) {
 /**
  * S11: séries como blocos tocáveis. A parte superior conclui a série em um toque quando os valores
  * estão completos (senão abre a folha de edição), e pressionar e segurar sempre abre a folha sem
- * concluir; a inferior sempre abre a folha. Conclusão e escrita continuam no ViewModel.
+ * concluir assim que o limite de long press é atingido; a inferior sempre abre a folha.
+ * Conclusão e escrita continuam no ViewModel.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -102,14 +109,24 @@ private fun SetTile(exercise: SessionExercise, set: SessionSet, index: Int, entr
     val summary = if (timed) stringResource(R.string.set_tile_summary_time, index, value.ifBlank { "–" }, exercise.target.tileGoal())
         else stringResource(R.string.set_tile_summary, index, value.ifBlank { "–" }, exercise.target.tileGoal(),
             entry.weight.ifBlank { "–" })
-    Column(Modifier.width(TileWidth).testTag("set-row-${set.id}").semantics {
+    val topText = buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(value.ifBlank { "–" }) }
+        withStyle(SpanStyle(fontSize = 0.72.em)) {
+            append("/" + exercise.target.tileGoal() + if (timed) " s" else "")
+        }
+    }
+    val bottomText = if (timed) stringResource(R.string.set_tile_edit_short)
+        else stringResource(R.string.set_tile_weight, entry.weight.ifBlank { "–" })
+    Column(Modifier.width(IntrinsicSize.Max).widthIn(min = TileWidth).testTag("set-row-${set.id}").semantics {
         isTraversalGroup = true
         if (!set.isCompleted && !busy) customActions = listOf(CustomAccessibilityAction(removeLabel) { onRemove(); true })
     }) {
         Surface(color = topColor, contentColor = topContent,
             shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
             border = if (current && !set.isCompleted) BorderStroke(2.dp, scheme.primary) else null,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            modifier = Modifier.fillMaxWidth()) {
+            // Interação dentro do Surface para o ripple respeitar o recorte e o feedback visual aparecer ao segurar.
+            Box(Modifier.fillMaxWidth().heightIn(min = 64.dp)
                 .combinedClickable(
                     enabled = !busy,
                     role = Role.Button,
@@ -123,33 +140,56 @@ private fun SetTile(exercise: SessionExercise, set: SessionSet, index: Int, entr
                     contentDescription = primaryLabel
                     stateDescription = "$state. $summary"
                     selected = set.isCompleted
-                }) {
-            Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Text(buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(value.ifBlank { "–" }) }
-                    withStyle(SpanStyle(fontSize = MaterialTheme.typography.bodyMedium.fontSize)) {
-                        append("/" + exercise.target.tileGoal() + if (timed) " s" else "")
-                    }
-                }, style = MaterialTheme.typography.titleLarge, maxLines = 2)
-                if (set.isCompleted) Icon(Icons.Filled.Check, null, Modifier.align(Alignment.TopEnd).size(14.dp))
-            }
-        }
-        run {
-            Spacer(Modifier.height(2.dp))
-            Surface(color = bottomColor, contentColor = bottomContent,
-                shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .clickable(enabled = !busy, role = Role.Button, onClickLabel = editLabel, onClick = onEdit)
-                    .testTag("set-${set.id}-edit")
-                    .semantics(mergeDescendants = true) { contentDescription = editLabel }) {
-                Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    Text(if (timed) stringResource(R.string.set_tile_edit_short)
-                        else stringResource(R.string.set_tile_weight, entry.weight.ifBlank { "–" }),
-                        style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+                },
+                contentAlignment = Alignment.Center) {
+                FitSingleLineText(
+                    text = topText,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                )
+                if (set.isCompleted) {
+                    Icon(Icons.Filled.Check, null,
+                        Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp).size(13.dp))
                 }
             }
         }
+        Spacer(Modifier.height(2.dp))
+        Surface(color = bottomColor, contentColor = bottomContent,
+            shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp),
+            modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(enabled = !busy, role = Role.Button, onClickLabel = editLabel, onClick = onEdit)
+                .testTag("set-${set.id}-edit")
+                .semantics(mergeDescendants = true) { contentDescription = editLabel },
+                contentAlignment = Alignment.Center) {
+                FitSingleLineText(
+                    text = AnnotatedString(bottomText),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                )
+            }
+        }
     }
+}
+
+/** Mantém o conteúdo em uma única linha; só reduz a fonte se exceder a largura máxima disponível. */
+@Composable
+private fun FitSingleLineText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier) {
+    val fontScale = LocalDensity.current.fontScale
+    var scale by remember(text.text, style.fontSize, fontScale) { mutableFloatStateOf(1f) }
+    Text(
+        text = text,
+        style = style.copy(fontSize = style.fontSize * scale),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        onTextLayout = { result ->
+            if (result.didOverflowWidth && scale > 0.65f) {
+                scale = (scale * 0.9f).coerceAtLeast(0.65f)
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 /** Valores válidos e completos permitem concluir com um toque. */

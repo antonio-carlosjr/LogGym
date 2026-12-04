@@ -122,15 +122,27 @@ class Sprint11ExecutionRefinementsTest {
         compose.onAllNodesWithTag("exercise-header-$ex1Id").fetchSemanticsNodes().isNotEmpty()
     }
 
-    @Test fun longPressOnPrimaryTileOpensEditorWithoutCompletingOrStartingRest() {
+    @Test fun longPressOnPrimaryTileOpensEditorBeforeReleaseWithoutCompletingOrStartingRest() {
         waitForScreen()
 
-        // Long press no bloco de repetições/meta abre o SetEditorSheet sem concluir nem iniciar descanso
-        compose.onNodeWithTag("set-$ex1Set1Id-primary").performTouchInput { longClick() }
+        // Long press no bloco de repetições/meta abre o SetEditorSheet imediatamente ao atingir o tempo, ANTES de soltar (UP)
+        compose.onNodeWithTag("set-$ex1Set1Id-primary").performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 50L)
+        }
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Concluir série").fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithTag("set-editor-$ex1Set1Id").assertIsDisplayed()
         compose.onNodeWithText("Salvar").assertIsDisplayed()
+        compose.onNodeWithTag("rest-banner").assertDoesNotExist()
+        runBlocking {
+            assertFalse(sessions.observeDraft().first()!!.exercises[0].sets[0].isCompleted)
+        }
+
+        // Soltar o dedo após o editor abrir não dispara toque simples nem conclui a série
+        compose.onNodeWithTag("set-$ex1Set1Id-primary").performTouchInput { up() }
+        compose.waitForIdle()
         compose.onNodeWithTag("rest-banner").assertDoesNotExist()
         runBlocking {
             assertFalse(sessions.observeDraft().first()!!.exercises[0].sets[0].isCompleted)
