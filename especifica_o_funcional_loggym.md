@@ -461,3 +461,12 @@ Plano B aprovado: 33 pontos e 6 de reserva; [contratos](docs/decisoes/S7-usabili
 | RF-168 | O launcher usa A5 adaptativo com camada monocromática própria, proporções/margens/escala aprovadas e recursos redondos. Mudança de escala exige aprovação. Marca interna restrita ao onboarding e Home. |
 
 [Contrato e limites S8](docs/decisoes/S8-identidade-a5.md). Refinamento visual, sem novas regras, Room/DataStore/backup ou animações. Homologação humana e release continuam separadas.
+
+## Estatísticas básicas no Histórico — S10
+
+| RF | Requisito |
+| --- | --- |
+| RF-169 | A aba Histórico apresenta, acima da lista, resumo fixo com total de treinos concluídos, quantidade iniciada nos últimos 7 e 30 dias (janelas móveis), duração média e último treino, calculados apenas sobre sessões finalizadas. Sem sessões finalizadas, prevalece o estado vazio. |
+| RF-170 | O painel de histórico individual apresenta quantidade de sessões e última execução do exercício por identidade/tipo, considerando apenas sessões finalizadas com ao menos uma série concluída. |
+
+[Contrato S10](docs/decisoes/S10-estatisticas.md). Somente leitura; seção 18 inalterada (sem recordes, gráficos, volume ou estatísticas musculares). Sem Room/DataStore/backup novos.
