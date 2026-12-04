@@ -1,46 +1,45 @@
 package com.loggym.ui.session
 
-import androidx.compose.ui.platform.LocalResources
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextOverflow
-import com.loggym.ui.components.CompactNumberField
-import com.loggym.ui.util.formatRest
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import com.loggym.ui.history.ExerciseHistoryViewModel
-import com.loggym.ui.history.ExerciseHistorySheet
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.loggym.domain.model.*
 import com.loggym.R
+import com.loggym.domain.model.*
+import com.loggym.ui.history.ExerciseHistorySheet
+import com.loggym.ui.history.ExerciseHistoryViewModel
+import com.loggym.ui.theme.LogGymSpacing
+import com.loggym.ui.util.formatRest
+import java.time.Duration
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,6 +50,7 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val history by historyViewModel.uiState.collectAsStateWithLifecycle()
     var historyId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val selectedHistory = state.session?.exercises?.firstOrNull { it.id == historyId }
@@ -79,66 +79,84 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
     }
     BackHandler(enabled = !state.exitReady) { viewModel.back() }
     var sessionMenu by remember { mutableStateOf(false) }
+
+    /** Leva os valores da folha ao ViewModel pelo mesmo caminho da digitação (debounce/protocolo S6). */
+    fun applyDraft(exercise: SessionExercise, set: SessionSet, draft: SetDraft) {
+        if (set.isCompleted) return
+        viewModel.edit(set.id) { it.copy(weight = draft.weight, reps = draft.reps, duration = draft.duration) }
+        if (draft.applyWeightToNext && exercise.trackingType == TrackingType.WEIGHT_REPS) {
+            exercise.sets.dropWhile { it.id != set.id }.drop(1).filter { !it.isCompleted }.forEach { next ->
+                viewModel.edit(next.id) { it.copy(weight = draft.weight) }
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             Column {
-            TopAppBar(title = {
-                Column {
-                    Text(state.session?.workoutName ?: resources.getString(R.string.ui_treino),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    state.session?.let { session ->
-                        val total = session.completedSetCount + session.pendingSetCount
-                        Text("${session.planName} · " + resources.getString(R.string.session_progress, session.completedSetCount, total),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                TopAppBar(title = {
+                    Column {
+                        Text(state.session?.workoutName ?: resources.getString(R.string.ui_treino),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        state.session?.let { session ->
+                            val total = session.completedSetCount + session.pendingSetCount
+                            Text("${session.planName} · " + resources.getString(R.string.session_progress, session.completedSetCount, total),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                }
-            }, navigationIcon = {
-                IconButton(onClick = viewModel::back, enabled = !state.busy) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = resources.getString(R.string.ui_voltar_e_salvar))
-                }
-            }, actions = {
-                if (state.session != null) Box {
-                    IconButton(onClick = { sessionMenu = true }, enabled = !state.busy) {
-                        Icon(Icons.Filled.MoreVert, resources.getString(R.string.session_options))
+                }, navigationIcon = {
+                    IconButton(onClick = viewModel::back, enabled = !state.busy) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = resources.getString(R.string.ui_voltar_e_salvar))
                     }
-                    DropdownMenu(expanded = sessionMenu, onDismissRequest = { sessionMenu = false }) {
-                        DropdownMenuItem(text = { Text(resources.getString(R.string.discard_session_menu)) },
-                            onClick = { sessionMenu = false; viewModel.requestDiscard() })
+                }, actions = {
+                    if (state.session != null) {
+                        // Desabilitado com diálogo aberto: o botão de confirmação é o único "Finalizar" ativo.
+                        TextButton(onClick = viewModel::requestFinish, enabled = !state.busy && state.dialog == null,
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(resources.getString(R.string.ui_finalizar), style = MaterialTheme.typography.titleMedium)
+                        }
+                        Box {
+                            IconButton(onClick = { sessionMenu = true }, enabled = !state.busy) {
+                                Icon(Icons.Filled.MoreVert, resources.getString(R.string.session_options))
+                            }
+                            DropdownMenu(expanded = sessionMenu, onDismissRequest = { sessionMenu = false }) {
+                                DropdownMenuItem(text = { Text(resources.getString(R.string.discard_session_menu)) },
+                                    onClick = { sessionMenu = false; viewModel.requestDiscard() })
+                            }
+                        }
                     }
+                })
+                state.session?.let { session ->
+                    val total = session.completedSetCount + session.pendingSetCount
+                    if (total > 0) LinearProgressIndicator(progress = { session.completedSetCount.toFloat() / total },
+                        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {}, drawStopIndicator = {})
                 }
-            })
-            state.session?.let { session ->
-                val total = session.completedSetCount + session.pendingSetCount
-                if (total > 0) LinearProgressIndicator(progress = { session.completedSetCount.toFloat() / total },
-                    modifier = Modifier.fillMaxWidth().clearAndSetSemantics {}, drawStopIndicator = {})
-            }
-            state.remainingSeconds?.let { seconds ->
-                RestBanner(seconds, !state.busy, viewModel::skipRest)
-            }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (state.session != null) Surface(tonalElevation = 3.dp) {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    // Estado só aparece quando exige atenção; o salvamento normal é silencioso.
-                    when {
-                        state.error != null -> TextButton(onClick = viewModel::retry, enabled = !state.busy,
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                            Text(resources.getString(R.string.session_save_retry))
-                        }
-                        state.saving -> Text(resources.getString(R.string.ui_salvando), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (state.session != null) Column(Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = LogGymSpacing.medium, vertical = LogGymSpacing.small),
+                verticalArrangement = Arrangement.spacedBy(LogGymSpacing.extraSmall)) {
+                // Estado só aparece quando exige atenção; o salvamento normal é silencioso.
+                when {
+                    state.error != null -> TextButton(onClick = viewModel::retry, enabled = !state.busy,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Text(resources.getString(R.string.session_save_retry))
                     }
-                    Button(onClick = viewModel::requestFinish, enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(resources.getString(R.string.ui_finalizar_treino)) }
+                    state.saving -> Text(resources.getString(R.string.ui_salvando), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                state.remainingSeconds?.let { seconds ->
+                    val total = state.session?.restTimer?.let { Duration.between(it.startedAt, it.endsAt).seconds } ?: 0L
+                    RestCard(seconds, total, !state.busy, viewModel::skipRest)
                 }
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
-            contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            contentPadding = PaddingValues(horizontal = LogGymSpacing.screen, vertical = LogGymSpacing.small)) {
             if (state.isLoading) item { CircularProgressIndicator() }
             state.error?.let { error -> item {
                 Text(resources.getString(error), color = MaterialTheme.colorScheme.error)
@@ -153,18 +171,17 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                 Text(resources.getString(R.string.ui_nenhum_treino_em_andamento))
                 TextButton(onClick = viewModel::back, enabled = !state.busy) { Text(resources.getString(R.string.ui_voltar_a_home)) }
             }
-            if (session != null) {
-                session.exercises.forEachIndexed { exerciseIndex, exercise ->
-                    item(key = "exercise-${exercise.id}") {
-                        var exerciseMenu by remember { mutableStateOf(false) }
-                        Surface(Modifier.fillMaxWidth().padding(top = if (exerciseIndex == 0) 0.dp else 12.dp)
-                            .testTag("exercise-header-${exercise.id}"),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)) {
-                        Column(Modifier.padding(top = 8.dp)) {
-                        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (session != null) session.exercises.forEachIndexed { exerciseIndex, exercise ->
+                item(key = "exercise-${exercise.id}") {
+                    var exerciseMenu by remember { mutableStateOf(false) }
+                    Column(Modifier.fillMaxWidth()) {
+                        if (exerciseIndex > 0) HorizontalDivider(Modifier.padding(vertical = LogGymSpacing.medium),
+                            color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxWidth().testTag("exercise-header-${exercise.id}"),
+                            verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(exercise.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                                Text(exercise.name, Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
                                 Text(resources.getString(R.string.session_prescription, exercise.target.summary(),
                                     formatRest(exercise.target.rest.seconds)),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -186,54 +203,42 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                 }
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        SetTableHeader(exercise.trackingType == TrackingType.TIME)
-                        }
-                        }
-                    }
-                    val lastPendingId = exercise.sets.lastOrNull { !it.isCompleted }?.id
-                    items(exercise.sets, key = { "set-${it.id}" }) { set ->
-                        val index = exercise.sets.indexOfFirst { it.id == set.id } + 1
-                        val entry = state.entries[set.id] ?: SetEntry.from(set)
-                        val enabled = !set.isCompleted && !state.busy && set.id !in state.autoCompleting
-                        val focused = Modifier.onFocusChanged { if (it.isFocused) viewModel.fieldFocused(set.id) }
-                        val done = { viewModel.finishEditing(set.id); focus.clearFocus(); keyboard?.hide(); Unit }
-                        val next = { focus.moveFocus(FocusDirection.Next); Unit }
-                        // Último campo pendente do exercício usa Concluído; os demais seguem para a próxima série.
-                        val isLast = set.id == lastPendingId
-                        val lastAction = if (isLast) ImeAction.Done else ImeAction.Next
-                        val lastHandler = if (isLast) done else next
-                        SessionSetRow(exercise, set, index, entry, state.busy, set.id in state.autoCompleting,
-                            onToggle = { viewModel.toggle(set.id) }, onRemove = { viewModel.remove(set.id) }) {
-                            if (exercise.trackingType == TrackingType.TIME) {
-                                CompactNumberField(entry.duration, { value -> viewModel.edit(set.id) { it.copy(duration = value) } },
-                                    stringResource(R.string.set_duration_field, index), focused.testTag("set-${set.id}-duration"),
-                                    enabled, entry.error != null, KeyboardType.Number, lastAction, lastHandler)
-                            } else {
-                                CompactNumberField(entry.weight, { value -> viewModel.edit(set.id) { it.copy(weight = value) } },
-                                    stringResource(R.string.set_weight_field, index), focused.testTag("set-${set.id}-weight"),
-                                    enabled, entry.error != null, KeyboardType.Decimal, ImeAction.Next, next)
-                                CompactNumberField(entry.reps, { value -> viewModel.edit(set.id) { it.copy(reps = value) } },
-                                    stringResource(R.string.set_reps_field, index), focused.testTag("set-${set.id}-reps"),
-                                    enabled, entry.error != null, KeyboardType.Number, lastAction, lastHandler)
-                            }
-                        }
-                    }
-                    item(key = "add-${exercise.id}") {
-                        Surface(Modifier.fillMaxWidth().testTag("exercise-footer-${exercise.id}"),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)) {
-                            Row(Modifier.padding(horizontal = 4.dp)) {
-                                TextButton(onClick = { viewModel.add(exercise.id) }, enabled = !state.busy) {
-                                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(resources.getString(R.string.ui_adicionar_serie))
-                                }
-                            }
+                        Spacer(Modifier.height(LogGymSpacing.small))
+                        Column(Modifier.testTag("exercise-footer-${exercise.id}")) {
+                            SetTilesRow(exercise, state.entries, state.busy, state.autoCompleting,
+                                onPrimary = { set ->
+                                    val entry = state.entries[set.id] ?: SetEntry.from(set)
+                                    if (!set.isCompleted && entry.readyToComplete(exercise.trackingType)) viewModel.toggle(set.id)
+                                    else { viewModel.interruptEditing(); editingId = set.id }
+                                },
+                                onEdit = { set -> viewModel.interruptEditing(); editingId = set.id },
+                                onRemove = { set -> viewModel.remove(set.id) },
+                                onAdd = { viewModel.add(exercise.id) })
                         }
                     }
                 }
             }
+        }
+    }
+    val editing = state.session?.exercises?.firstNotNullOfOrNull { exercise ->
+        exercise.sets.indexOfFirst { it.id == editingId }.takeIf { it >= 0 }?.let { Triple(exercise, exercise.sets[it], it + 1) }
+    }
+    LaunchedEffect(editingId, editing == null, state.isLoading) {
+        if (editingId != null && editing == null && !state.isLoading) editingId = null
+    }
+    if (editing != null) {
+        val (exercise, set, index) = editing
+        val entry = state.entries[set.id] ?: SetEntry.from(set)
+        val following = exercise.sets.dropWhile { it.id != set.id }.drop(1).filter { !it.isCompleted }
+        // Propaga a carga por padrão só quando as próximas séries ainda não têm carga própria.
+        val applyDefault = following.all { next -> (state.entries[next.id] ?: SetEntry.from(next)).weight.let { it.isBlank() || it == entry.weight } }
+        key(set.id) {
+            SetEditorSheet(exercise, set, index, entry, state.busy, applyDefault,
+                onDismiss = { draft -> applyDraft(exercise, set, draft); editingId = null },
+                onSave = { draft -> applyDraft(exercise, set, draft); viewModel.finishEditing(set.id); editingId = null },
+                onComplete = { draft -> applyDraft(exercise, set, draft); viewModel.toggle(set.id); editingId = null },
+                onUncomplete = { viewModel.toggle(set.id) },
+                onRemove = { viewModel.remove(set.id); editingId = null })
         }
     }
     if (historyId != null && selectedHistory != null) {
@@ -276,29 +281,36 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
     }
 }
 
+/** Descanso em cartão flutuante com progresso; derivado do instante persistido (RF-87 a RF-95). */
 @Composable
-private fun RestBanner(seconds: Long, enabled: Boolean, onSkip: () -> Unit) {
-    val resources = LocalResources.current
+private fun RestCard(seconds: Long, totalSeconds: Long, enabled: Boolean, onSkip: () -> Unit) {
     val description = stringResource(R.string.rest_remaining, seconds / 60, seconds % 60)
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 6.dp, tonalElevation = 2.dp,
         modifier = Modifier.fillMaxWidth().testTag("rest-banner")) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {
-                if (seconds > 0) contentDescription = description
-            }) {
-                if (seconds == 0L) Text(stringResource(R.string.rest_finished), style = MaterialTheme.typography.titleLarge)
-                else {
-                    Text(stringResource(R.string.rest_title), style = MaterialTheme.typography.labelMedium)
-                    Text(String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60),
-                        style = MaterialTheme.typography.headlineSmall)
+        Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).semantics(mergeDescendants = true) {
+                    liveRegion = LiveRegionMode.Polite
+                    if (seconds > 0) contentDescription = description
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    if (seconds == 0L) Text(stringResource(R.string.rest_finished), style = MaterialTheme.typography.titleLarge)
+                    else {
+                        Text(String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60),
+                            style = MaterialTheme.typography.displaySmall)
+                        Spacer(Modifier.width(LogGymSpacing.medium))
+                        Text(stringResource(R.string.rest_title).uppercase(), style = MaterialTheme.typography.labelLarge,
+                            letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                TextButton(onClick = onSkip, enabled = enabled, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                    Text(stringResource(R.string.rest_skip))
                 }
             }
-            TextButton(onClick = onSkip, enabled = enabled,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                Text(stringResource(R.string.rest_skip))
-            }
+            if (seconds > 0 && totalSeconds > 0) LinearProgressIndicator(
+                progress = { (1f - seconds.toFloat() / totalSeconds).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(end = 12.dp).height(6.dp).clearAndSetSemantics {},
+                drawStopIndicator = {})
         }
     }
 }

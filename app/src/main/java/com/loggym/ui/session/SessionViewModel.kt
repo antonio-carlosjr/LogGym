@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import java.time.Clock
 import javax.inject.Inject
 
-private class SetInputException(val messageId: Int) : IllegalArgumentException()
+internal class SetInputException(val messageId: Int) : IllegalArgumentException()
 
 /** Raw text stays local while Room emits previously committed values. */
 data class SetEntry(
