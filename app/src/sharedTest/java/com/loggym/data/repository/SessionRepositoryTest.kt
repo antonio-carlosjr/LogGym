@@ -337,6 +337,67 @@ class SessionRepositoryTest {
         assertEquals(37L, next.exercises[0].target.rest.seconds)
     }
 
+    @Test fun reorderingDraftExercisesPreservesSetsRestAndDoesNotAlterPlan() = runBlocking {
+        val row = exercises.createCustom(ExerciseDraft("Remada")) as SaveExerciseResult.Saved
+        plans.addExerciseToWorkout(workoutId, row.exerciseId, ExerciseTarget.Repetitions(2, 10, 12, Duration.ofSeconds(45)))
+        val planBefore = plans.observePlan(planId).first()!!
+        val initial = start()
+        val first = initial.exercises[0]
+        val second = initial.exercises[1]
+        val third = initial.exercises[2]
+
+        sessions.saveSetAndSetCompleted(first.sets[0].id, SetValues(22.5, 0), true)
+        sessions.updateSetValues(second.sets[0].id, SetValues(durationSeconds = 45))
+        sessions.saveSetAndSetCompleted(third.sets[0].id, SetValues(40.0, 10), true)
+        val restBefore = draft().restTimer
+        assertNotNull(restBefore)
+
+        // Troca inicial entre dois exercícios (2º com 1º)
+        assertTrue(sessions.reorderExercises(initial.id, listOf(second.id, first.id, third.id)))
+        assertEquals(listOf(second.id, first.id, third.id), draft().exercises.map { it.id })
+
+        // Reordenação envolvendo 3 exercícios
+        val targetOrder = listOf(third.id, first.id, second.id)
+        assertTrue(sessions.reorderExercises(initial.id, targetOrder))
+        val reordered = draft()
+        assertEquals(targetOrder, reordered.exercises.map { it.id })
+        assertEquals(listOf(0, 1, 2), reordered.exercises.map { it.position })
+        assertEquals(restBefore, reordered.restTimer)
+
+        // Valores, nulos, zeros e marcações permanecem ligados aos exercícios corretos
+        assertEquals(40.0, reordered.exercises[0].sets[0].weightKg!!, 0.0)
+        assertEquals(10, reordered.exercises[0].sets[0].reps)
+        assertTrue(reordered.exercises[0].sets[0].isCompleted)
+        assertNull(reordered.exercises[0].sets[1].weightKg)
+
+        assertEquals(22.5, reordered.exercises[1].sets[0].weightKg!!, 0.0)
+        assertEquals(0, reordered.exercises[1].sets[0].reps)
+        assertTrue(reordered.exercises[1].sets[0].isCompleted)
+
+        assertEquals(45, reordered.exercises[2].sets[0].durationSeconds)
+        assertFalse(reordered.exercises[2].sets[0].isCompleted)
+
+        // Nova instância do repositório recupera exatamente a ordem salva
+        repositories()
+        assertEquals(targetOrder, draft().exercises.map { it.id })
+
+        // Ordem original do plano não é alterada
+        assertEquals(planBefore.workouts.single().exercises.map { it.exercise.name },
+            plans.observePlan(planId).first()!!.workouts.single().exercises.map { it.exercise.name })
+
+        // Listas inválidas não alteram a ordem
+        assertFalse(sessions.reorderExercises(initial.id, listOf(third.id, first.id)))
+        assertFalse(sessions.reorderExercises(initial.id, listOf(third.id, third.id, second.id)))
+        assertFalse(sessions.reorderExercises(initial.id, listOf(third.id, first.id, Long.MAX_VALUE)))
+        assertEquals(targetOrder, draft().exercises.map { it.id })
+
+        // Após finalizar, ordem é mantida no histórico e novas reordenações são bloqueadas
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(initial.id))
+        val finished = sessions.observeSession(initial.id).first()!!
+        assertEquals(listOf("Remada", "Halter"), finished.exercises.map { it.name })
+        assertFalse(sessions.reorderExercises(initial.id, listOf(first.id, third.id)))
+    }
+
     private class MutableClock(var now: Instant = Instant.parse("2026-10-22T12:00:00Z")) : Clock() {
         override fun instant() = now
         override fun getZone(): ZoneId = ZoneOffset.UTC

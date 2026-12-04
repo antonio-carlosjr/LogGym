@@ -78,6 +78,17 @@ interface SessionDao {
     """)
     suspend fun clearExerciseSets(sessionExerciseId: Long)
 
+    @Query("SELECT id FROM session_exercises WHERE session_id = :sessionId ORDER BY position ASC, id ASC")
+    suspend fun getSessionExerciseIds(sessionId: Long): List<Long>
+
+    @Query("""
+        UPDATE session_exercises SET position = :position
+        WHERE id = :sessionExerciseId AND session_id = :sessionId AND session_id IN (
+            SELECT id FROM sessions WHERE status = 'DRAFT'
+        )
+    """)
+    suspend fun updateSessionExercisePosition(sessionId: Long, sessionExerciseId: Long, position: Int): Int
+
     @Insert
     suspend fun insertSession(session: SessionEntity): Long
 

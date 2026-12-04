@@ -335,6 +335,32 @@ class SessionViewModel @Inject constructor(
         }
     }
 
+    fun reorderExercises(orderedIds: List<Long>) {
+        val current = state.value.session ?: return
+        val existingIds = current.exercises.map { it.id }
+        if (orderedIds == existingIds || orderedIds.size != existingIds.size || orderedIds.toSet() != existingIds.toSet()) return
+        operation {
+            val session = state.value.session ?: return@operation
+            if (repository.reorderExercises(session.id, orderedIds)) {
+                val byId = session.exercises.associateBy { it.id }
+                val reordered = orderedIds.mapIndexedNotNull { index, id -> byId[id]?.copy(position = index) }
+                if (reordered.size == session.exercises.size) {
+                    state.update { it.copy(session = it.session?.copy(exercises = reordered)) }
+                }
+            }
+        }
+    }
+
+    fun moveExercise(exerciseId: Long, delta: Int) {
+        val exercises = state.value.session?.exercises ?: return
+        val from = exercises.indexOfFirst { it.id == exerciseId }
+        val to = from + delta
+        if (from < 0 || to !in exercises.indices) return
+        val ids = exercises.map { it.id }.toMutableList()
+        ids.add(to, ids.removeAt(from))
+        reorderExercises(ids)
+    }
+
     fun skipRest() = operation { state.value.session?.let { repository.skipRest(it.id) } }
 
     fun requestClearExercise(id: Long) {

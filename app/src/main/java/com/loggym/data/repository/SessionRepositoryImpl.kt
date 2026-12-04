@@ -182,6 +182,20 @@ class SessionRepositoryImpl @Inject constructor(
     }
     }
 
+    override suspend fun reorderExercises(sessionId: Long, orderedSessionExerciseIds: List<Long>): Boolean = coordinator.write {
+        database.withTransaction {
+            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
+            val currentIds = sessionDao.getSessionExerciseIds(sessionId)
+            if (orderedSessionExerciseIds.size != currentIds.size ||
+                orderedSessionExerciseIds.toSet() != currentIds.toSet()
+            ) return@withTransaction false
+            orderedSessionExerciseIds.forEachIndexed { position, sessionExerciseId ->
+                sessionDao.updateSessionExercisePosition(sessionId, sessionExerciseId, position)
+            }
+            true
+        }
+    }
+
     override suspend fun skipRest(sessionId: Long) = coordinator.write { sessionDao.updateRest(sessionId, startedAt = null, endsAt = null)
     }
 

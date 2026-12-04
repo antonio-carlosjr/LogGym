@@ -19,6 +19,7 @@ open class StubSessionRepository : SessionRepository {
     override suspend fun addSet(sessionExerciseId: Long): Unit = error("Escrita inesperada")
     override suspend fun removeSet(setId: Long): Boolean = error("Escrita inesperada")
     override suspend fun clearExerciseSets(sessionExerciseId: Long): Boolean = error("Escrita inesperada")
+    override suspend fun reorderExercises(sessionId: Long, orderedSessionExerciseIds: List<Long>): Boolean = error("Escrita inesperada")
     override suspend fun skipRest(sessionId: Long): Unit = error("Escrita inesperada")
     override suspend fun finishSession(sessionId: Long): FinishSessionResult = error("Escrita inesperada")
     override suspend fun discardSession(sessionId: Long): Boolean = error("Escrita inesperada")
