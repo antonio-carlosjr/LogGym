@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -68,12 +71,10 @@ fun ExerciseLibraryScreen(
     viewModel: ExerciseLibraryViewModel = hiltViewModel(),
 ) {
     val resources = LocalResources.current
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val operationFailed by viewModel.operationFailed.collectAsStateWithLifecycle()
-    val allExercises by viewModel.allExercises.collectAsStateWithLifecycle()
     val dialog by viewModel.dialog.collectAsStateWithLifecycle()
-
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
     RootNavigationLock(busy || dialog != null || operationFailed)
 
     Scaffold(
@@ -97,38 +98,56 @@ fun ExerciseLibraryScreen(
             )
         },
     ) { padding ->
-        Column(
-            Modifier
+        ExerciseLibraryContent(
+            viewModel = viewModel,
+            listState = listState,
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-        ) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = viewModel::onQueryChange,
-                placeholder = { Text(resources.getString(R.string.ui_buscar_exercicio)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            )
-            MuscleGroupFilterRow(selected = state.groupFilter, onSelect = viewModel::onGroupFilterChange)
-            HorizontalDivider()
-            if (operationFailed) OperationError(viewModel::dismissError)
-            if (state.isLoading) com.loggym.ui.components.LoadingState(Modifier.padding(horizontal = LogGymSpacing.screen))
-            if (state.failed) androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = LogGymSpacing.screen)) { LoadError(viewModel::retry) }
+        )
+    }
+}
 
-            if (!state.isLoading && !state.failed && state.exercises.isEmpty()) {
-                com.loggym.ui.components.EmptyState(resources.getString(R.string.ui_nenhum_exercicio_encontrado),
-                    Modifier.padding(horizontal = LogGymSpacing.screen))
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 96.dp),
-            ) {
-                items(state.exercises, key = { it.id }) { exercise ->
-                    ExerciseRow(exercise = exercise, onClick = { viewModel.openDetails(exercise) })
-                }
+/** Conteúdo reutilizável da biblioteca sem Scaffold próprio, para composição na aba Planos | Exercícios. */
+@Composable
+internal fun ExerciseLibraryContent(
+    viewModel: ExerciseLibraryViewModel,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val resources = LocalResources.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val operationFailed by viewModel.operationFailed.collectAsStateWithLifecycle()
+    val allExercises by viewModel.allExercises.collectAsStateWithLifecycle()
+    val dialog by viewModel.dialog.collectAsStateWithLifecycle()
+
+    Column(modifier) {
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = viewModel::onQueryChange,
+            placeholder = { Text(resources.getString(R.string.ui_buscar_exercicio)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        MuscleGroupFilterRow(selected = state.groupFilter, onSelect = viewModel::onGroupFilterChange)
+        HorizontalDivider()
+        if (operationFailed) OperationError(viewModel::dismissError)
+        if (state.isLoading) LoadingState(Modifier.padding(horizontal = LogGymSpacing.screen))
+        if (state.failed) androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = LogGymSpacing.screen)) { LoadError(viewModel::retry) }
+        if (!state.isLoading && !state.failed && state.exercises.isEmpty()) {
+            com.loggym.ui.components.EmptyState(resources.getString(R.string.ui_nenhum_exercicio_encontrado),
+                Modifier.padding(horizontal = LogGymSpacing.screen))
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().testTag("exercise-library-list"),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 96.dp),
+        ) {
+            items(state.exercises, key = { it.id }) { exercise ->
+                ExerciseRow(exercise = exercise, onClick = { viewModel.openDetails(exercise) })
             }
         }
     }
