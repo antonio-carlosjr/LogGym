@@ -3,8 +3,6 @@ package com.loggym.ui.history
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.loggym.domain.logic.HistoryStatistics
-import com.loggym.domain.model.HistoryOverview
 import com.loggym.domain.model.Session
 import com.loggym.domain.model.SessionStatus
 import com.loggym.domain.model.SessionSummary
@@ -12,21 +10,17 @@ import com.loggym.domain.repository.SessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
-import java.time.Clock
 import javax.inject.Inject
 
-data class HistoryUiState(val isLoading: Boolean = true, val sessions: List<SessionSummary> = emptyList(), val failed: Boolean = false,
-    /** RF-169: nulo sem sessões finalizadas, para não exibir zeros no lugar do estado vazio. */
-    val overview: HistoryOverview? = null)
+data class HistoryUiState(val isLoading: Boolean = true, val sessions: List<SessionSummary> = emptyList(), val failed: Boolean = false)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HistoryViewModel @Inject constructor(private val repository: SessionRepository, private val clock: Clock) : ViewModel() {
+class HistoryViewModel @Inject constructor(private val repository: SessionRepository) : ViewModel() {
     private val refresh = MutableStateFlow(0)
     val uiState: StateFlow<HistoryUiState> = refresh.flatMapLatest {
         repository.observeHistory().map { sessions ->
-            HistoryUiState(isLoading = false, sessions = sessions,
-                overview = sessions.takeIf { it.isNotEmpty() }?.let { HistoryStatistics.overview(it, clock.instant()) })
+            HistoryUiState(isLoading = false, sessions = sessions)
         }
             .onStart { emit(HistoryUiState()) }
             .catch { emit(HistoryUiState(isLoading = false, failed = true)) }

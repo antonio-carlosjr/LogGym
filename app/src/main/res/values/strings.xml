@@ -238,7 +238,11 @@
     <string name="clear_action">Limpar</string>
     <string name="exercise_cleared">Séries do exercício limpas.</string>
     <string name="nav_home">Início</string>
+    <string name="nav_statistics">Estatísticas</string>
     <string name="nav_settings">Ajustes</string>
+    <string name="statistics_title">Estatísticas</string>
+    <string name="statistics_empty">Finalize um treino para acompanhar suas estatísticas.</string>
+    <string name="statistics_load_error">Não foi possível carregar as estatísticas. Tente novamente.</string>
     <string name="loading">Carregando…</string>
     <string name="set_edit">Editar série %1$d de %2$s</string>
     <string name="set_warning">Série %1$d: %2$s</string>
