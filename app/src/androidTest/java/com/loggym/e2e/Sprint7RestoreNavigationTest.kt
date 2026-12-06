@@ -2,7 +2,6 @@ package com.loggym.e2e
 
 import android.content.Context
 import android.net.Uri
-import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -76,12 +75,17 @@ class Sprint7RestoreNavigationTest {
         compose.runOnIdle { backup.writeExport(backup.state.value.token!!, Uri.fromFile(file).toString()) }
         stage(BackupStep.SUCCESS)
     }
+    private fun openExercisesSubtab() {
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("plans-subtab-exercises").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("plans-subtab-exercises").performClick()
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
+    }
     private fun populateSavedRoots() {
-        tab("exercises")
+        tab("plans"); openExercisesSubtab()
         compose.onNode(hasSetTextAction()).performTextReplacement("contexto antigo")
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
-        tab("history"); tab("plans"); tab("settings"); tab("home")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("root-navigation").fetchSemanticsNodes().isNotEmpty() }
+        tab("statistics"); tab("history"); tab("settings"); tab("home")
     }
     private fun restore(mode: BackupMode, rollback: Boolean = false) {
         export(mode)
@@ -99,11 +103,13 @@ class Sprint7RestoreNavigationTest {
         compose.onNodeWithTag("tab-settings").assertIsSelected()
         assertEquals(1L, coordinator.generation.value)
         compose.activityRule.scenario.recreate()
-        tab("exercises")
+        tab("plans")
+        compose.onNodeWithTag("plans-subtab-plans").assertIsSelected()
+        compose.waitUntil(10000) { compose.onAllNodesWithText(if (rollback) "Antes de restaurar S7" else "Plano original S7").fetchSemanticsNodes().isNotEmpty() }
+        openExercisesSubtab()
         compose.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.EditableText, androidx.compose.ui.text.AnnotatedString("")))
-        tab("history"); tab("plans")
-        compose.waitUntil(10000) { compose.onAllNodesWithText(if (rollback) "Antes de restaurar S7" else "Plano original S7").fetchSemanticsNodes().isNotEmpty() }
+        tab("statistics"); tab("history")
         // ViewModels novos precisam admitir comandos na geração atual, não só apresentar dados.
         tab("settings")
         val before = runBlocking { preferences.settings.first().prefillEnabled }
@@ -120,10 +126,12 @@ class Sprint7RestoreNavigationTest {
         populateSavedRoots()
         tab("settings")
         compose.runOnIdle { backup.validateImport(Uri.fromFile(file).toString()) }; stage(BackupStep.PREVIEW)
-        compose.onNodeWithTag("tab-exercises").assertIsNotEnabled()
+        compose.onNodeWithTag("tab-statistics").assertIsNotEnabled()
+        compose.onNodeWithTag("tab-plans").assertIsNotEnabled()
         compose.onNodeWithText("Cancelar").performClick()
         compose.waitUntil(10000) { backup.state.value.step == BackupStep.IDLE }
-        tab("exercises")
+        tab("plans")
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         compose.onNode(hasSetTextAction()).assertTextContains("contexto antigo")
         assertEquals(0L, coordinator.generation.value)
     }

@@ -49,18 +49,25 @@ class Sprint7NavigationTest {
         compose.onNodeWithTag("tab-$tab").performClick()
         compose.onNodeWithTag("tab-$tab").assertIsSelected()
     }
+    private fun subtab(section: String) {
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("plans-subtab-$section").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("plans-subtab-$section").performClick()
+        compose.onNodeWithTag("plans-subtab-$section").assertIsSelected()
+    }
     private fun back() {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.waitForIdle()
     }
     @Test fun rootsDoNotAccumulateAndInternalDestinationsHideTheBar() {
         runBlocking { plans.createPlan("Plano S7") }
-        for (name in listOf("plans", "exercises", "history", "settings")) {
+        assertTrue(compose.onAllNodesWithTag("tab-exercises").fetchSemanticsNodes().isEmpty())
+        for (name in listOf("plans", "statistics", "history", "settings")) {
             tab(name); tab(name)
             back()
             compose.onNodeWithTag("tab-home").assertIsSelected()
         }
         tab("plans")
+        compose.onNodeWithTag("plans-subtab-plans").assertIsSelected()
         compose.onNodeWithText("Plano S7").performClick()
         compose.onNodeWithTag("root-navigation").assertDoesNotExist()
         back()
@@ -69,54 +76,68 @@ class Sprint7NavigationTest {
         compose.onNodeWithTag("tab-home").assertIsSelected()
     }
     @Test fun libraryQueryFilterSurviveTabsBackAndRecreation() {
-        tab("exercises")
+        tab("plans"); subtab("exercises")
         compose.onNode(hasSetTextAction()).performTextReplacement("supino")
-        back() // primeiro fecha IME, sem sair da Biblioteca
-        compose.onNodeWithTag("tab-exercises").assertIsSelected()
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("root-navigation").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         compose.onNodeWithText("Peito").performClick()
-        tab("history"); tab("exercises")
+        subtab("plans"); subtab("exercises")
+        compose.onNode(hasSetTextAction()).assertTextContains("supino")
+        compose.onNodeWithText("Peito").assertIsSelected()
+        tab("statistics"); tab("plans")
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         compose.onNode(hasSetTextAction()).assertTextContains("supino")
         compose.onNodeWithText("Peito").assertIsSelected()
         compose.activityRule.scenario.recreate()
-        awaitTab("exercises")
-        compose.onNodeWithTag("tab-exercises").assertIsSelected()
+        awaitTab("plans")
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         compose.onNode(hasSetTextAction()).assertTextContains("supino")
         compose.onNodeWithText("Peito").assertIsSelected()
         back()
         compose.onNodeWithTag("tab-home").assertIsSelected()
-        tab("exercises")
+        tab("plans")
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         compose.onNode(hasSetTextAction()).assertTextContains("supino")
         compose.onNodeWithText("Peito").assertIsSelected()
     }
     @Test fun libraryScrollSurvivesTabSwitchAndActivityRecreation() {
-        tab("exercises")
+        tab("plans"); subtab("exercises")
         fun loaded() = compose.waitUntil(10000) {
             compose.onAllNodesWithText("Nativo").fetchSemanticsNodes().isNotEmpty()
         }
-        fun position() = compose.onAllNodes(hasScrollAction()).onLast().fetchSemanticsNode()
+        fun position() = compose.onNodeWithTag("exercise-library-list").fetchSemanticsNode()
             .config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
         loaded()
-        compose.onAllNodes(hasScrollAction()).onLast().performScrollToIndex(35)
+        compose.onNodeWithTag("exercise-library-list").performScrollToIndex(35)
         val expected = position()
         assertTrue(expected > 0f)
-        tab("plans"); tab("exercises"); loaded()
+        subtab("plans"); subtab("exercises"); loaded()
+        assertEquals(expected, position(), 1f)
+        tab("statistics"); tab("plans"); loaded()
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         assertEquals(expected, position(), 1f)
         compose.activityRule.scenario.recreate()
-        awaitTab("exercises"); loaded()
+        awaitTab("plans"); loaded()
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         assertEquals(expected, position(), 1f)
     }
     @Test fun libraryUsesSharedCreationAndPreservesQueryAfterCancelSaveAndRecreation() {
         runBlocking { preferences.setThemeMode(ThemeMode.DARK) }
-        tab("exercises")
+        tab("plans"); subtab("exercises")
         compose.onNode(hasSetTextAction()).performClick().performTextReplacement("supino")
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.waitUntil(10000) { compose.onAllNodesWithTag("root-navigation").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("tab-exercises").assertIsSelected()
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         click("Novo exercício")
         compose.onNodeWithTag("root-navigation").assertDoesNotExist()
         compose.onNodeWithText("Nome").performTextInput("Cancelado S7")
         click("Cancelar")
-        compose.onNodeWithTag("tab-exercises").assertIsSelected()
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         compose.onNode(hasSetTextAction()).assertTextContains("supino")
         assertTrue(runBlocking { exercises.observeAll().first().none { it.name == "Cancelado S7" } })
         click("Novo exercício")
@@ -125,8 +146,9 @@ class Sprint7NavigationTest {
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Nome").assertTextContains("Prancha compartilhada S7")
         click("Salvar")
-        awaitTab("exercises")
-        compose.onNodeWithTag("tab-exercises").assertIsSelected()
+        awaitTab("plans")
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         compose.onNode(hasSetTextAction()).assertTextContains("supino")
         val created = runBlocking { exercises.observeAll().first().filter { it.name == "Prancha compartilhada S7" } }
         assertEquals(1, created.size)
@@ -135,17 +157,21 @@ class Sprint7NavigationTest {
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.waitUntil(10000) { compose.onAllNodesWithTag("root-navigation").fetchSemanticsNodes().isNotEmpty() }
         runBlocking { preferences.setThemeMode(ThemeMode.LIGHT) }
-        tab("home"); tab("exercises")
+        tab("home"); tab("plans")
         compose.activityRule.scenario.recreate()
-        awaitTab("exercises")
+        awaitTab("plans")
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
         compose.waitUntil(15000) {
-            val lists = compose.onAllNodes(hasScrollAction())
-            repeat(lists.fetchSemanticsNodes().size) { i ->
-                runCatching { lists[i].performScrollToNode(hasText("Prancha compartilhada S7")) }
-            }
+            runCatching { compose.onNodeWithTag("exercise-library-list").performScrollToNode(hasText("Prancha compartilhada S7")) }
             compose.onAllNodesWithText("Prancha compartilhada S7").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Prancha compartilhada S7").assertIsDisplayed()
+        compose.onNodeWithText("Prancha compartilhada S7").assertIsDisplayed().performClick()
+        click("Editar")
+        compose.onNodeWithText("Nome").performTextReplacement("Prancha editada S12")
+        click("Salvar")
+        compose.waitUntil(10000) {
+            runBlocking { exercises.observeAll().first().any { it.name == "Prancha editada S12" } }
+        }
         compose.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.EditableText, androidx.compose.ui.text.AnnotatedString("")))
     }
