@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.Instant
 import javax.inject.Inject
 
 data class HomeUiState(
@@ -33,8 +35,11 @@ class HomeViewModel @Inject constructor(
     planRepository: PlanRepository,
     private val sessionRepository: SessionRepository,
     private val persistence: com.loggym.domain.backup.PersistenceCoordinator = com.loggym.domain.backup.PersistenceCoordinator(),
+    private val clock: Clock = Clock.systemUTC(),
 ) : ViewModel() {
     private val persistenceContext = persistence.context()
+
+    fun currentInstant(): Instant = clock.instant()
 
 
     private val busy = MutableStateFlow(false)
