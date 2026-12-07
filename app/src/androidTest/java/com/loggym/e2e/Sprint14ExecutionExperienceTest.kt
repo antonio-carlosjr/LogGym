@@ -1,0 +1,484 @@
+package com.loggym.e2e
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.loggym.FakeUserPreferences
+import com.loggym.data.local.LogGymDatabase
+import com.loggym.data.repository.ExerciseRepositoryImpl
+import com.loggym.data.repository.PlanRepositoryImpl
+import com.loggym.data.repository.SessionRepositoryImpl
+import com.loggym.domain.logic.SetValues
+import com.loggym.domain.model.ExerciseTarget
+import com.loggym.domain.model.TrackingType
+import com.loggym.domain.repository.ExerciseDraft
+import com.loggym.domain.repository.SaveExerciseResult
+import com.loggym.ui.history.ExerciseHistoryViewModel
+import com.loggym.ui.session.SessionScreen
+import com.loggym.ui.session.SessionViewModel
+import com.loggym.ui.theme.LogGymTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Assume
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.math.abs
+
+/**
+ * Verificação E2E da Etapa C (experiência de execução do treino):
+ * - Frente A: início imediato do arraste pela alça sem long press, rolagem normal preservada fora
+ *   da alça, altura estável ao cruzar o índice 0, autoscroll contínuo em lista longa, ações de
+ *   acessibilidade e persistência da ordem.
+ * - Frente B: cabeçalho simplificado apenas com o nome do treino, barra de progresso acessível,
+ *   cartão de resumo ao final da lista (tempo total, séries concluídas, volume load com distinção
+ *   entre nulo e zero) sem sobreposição com o RestCard flutuante.
+ */
+@RunWith(AndroidJUnit4::class)
+class Sprint14ExecutionExperienceTest {
+
+    private val models = ViewModelStore()
+    private var modelIndex = 0
+    private fun <T : ViewModel> retain(model: T): T {
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <R : ViewModel> create(modelClass: Class<R>): R = model as R
+        }
+        return ViewModelProvider(models, factory)["s14-model-${modelIndex++}", model.javaClass]
+    }
+
+    private class ControllableClock(
+        var current: Instant = Instant.parse("2026-10-22T12:00:00Z"),
+    ) : Clock() {
+        override fun instant(): Instant = current
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId): Clock = fixed(current, zone)
+    }
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private lateinit var db: LogGymDatabase
+    private lateinit var exercisesRepo: ExerciseRepositoryImpl
+    private lateinit var plans: PlanRepositoryImpl
+    private lateinit var sessions: SessionRepositoryImpl
+    private lateinit var preferences: FakeUserPreferences
+    private lateinit var clock: ControllableClock
+    private lateinit var vm: SessionViewModel
+    private val dark = mutableStateOf(false)
+
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, LogGymDatabase::class.java).build()
+        clock = ControllableClock()
+        preferences = FakeUserPreferences()
+        exercisesRepo = ExerciseRepositoryImpl(db, db.exerciseDao())
+        plans = PlanRepositoryImpl(db, db.planDao(), db.exerciseDao(), clock)
+        sessions = SessionRepositoryImpl(db, db.sessionDao(), db.planDao(), clock, preferences)
+    }
+
+    @After
+    fun close() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { models.clear() }
+        db.close()
+    }
+
+    private fun mountSession() {
+        vm = retain(SessionViewModel(sessions, clock, preferences = preferences))
+        val historyVm = retain(ExerciseHistoryViewModel(sessions))
+        compose.setContent {
+            var open by remember { mutableStateOf(true) }
+            LogGymTheme(darkTheme = dark.value) {
+                if (open) {
+                    SessionScreen(onBack = { open = false }, viewModel = vm, historyViewModel = historyVm)
+                } else {
+                    Button(onClick = {
+                        vm = retain(SessionViewModel(sessions, clock, preferences = preferences))
+                        open = true
+                    }) { Text("Retomar sessao") }
+                }
+            }
+        }
+    }
+
+    private fun createWorkoutAndStart(
+        planName: String,
+        workoutName: String,
+        specs: List<Triple<String, TrackingType, Int>>,
+    ): List<Long> = runBlocking {
+        val planId = plans.createPlan(planName)
+        plans.setActivePlan(planId)
+        val workoutId = plans.addWorkout(planId, workoutName)
+        specs.forEach { (name, type, setCount) ->
+            val exId = (exercisesRepo.createCustom(ExerciseDraft(name, trackingType = type)) as SaveExerciseResult.Saved).exerciseId
+            val target = if (type == TrackingType.TIME) {
+                ExerciseTarget.Timed(setCount, 45, Duration.ofSeconds(45))
+            } else {
+                ExerciseTarget.Repetitions(setCount, 8, 12, Duration.ofSeconds(60))
+            }
+            plans.addExerciseToWorkout(workoutId, exId, target)
+        }
+        sessions.startSession(workoutId)
+        sessions.observeDraft().first()!!.exercises.map { it.id }
+    }
+
+    private fun waitForExercise(id: Long) {
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("exercise-header-$id").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun immediateDragStartsWithoutLongPressPreservesNormalScrollAndKeepsIndexZeroHeightStable() {
+        val ids = createWorkoutAndStart(
+            planName = "Plano Forca",
+            workoutName = "Upper A",
+            specs = listOf(
+                Triple("Supino reto", TrackingType.WEIGHT_REPS, 2),
+                Triple("Remada curvada", TrackingType.WEIGHT_REPS, 2),
+                Triple("Desenvolvimento", TrackingType.WEIGHT_REPS, 2),
+                Triple("Puxada alta", TrackingType.WEIGHT_REPS, 2),
+                Triple("Rosca direta", TrackingType.WEIGHT_REPS, 2),
+            ),
+        )
+        mountSession()
+        waitForExercise(ids[0])
+
+        // Mede altura do bloco do 1º exercício (índice 0) antes do arraste para validar estabilidade.
+        val ex1HeightAtZero = compose.onNodeWithTag("exercise-footer-${ids[0]}").fetchSemanticsNode().boundsInRoot.bottom -
+            compose.onNodeWithTag("exercise-header-${ids[0]}").fetchSemanticsNode().boundsInRoot.top
+
+        // Rolagem normal fora da alça (na lista) não dispara reordenação.
+        compose.onNode(hasScrollAction()).performTouchInput {
+            swipeUp(startY = bottom * 0.75f, endY = top + (bottom - top) * 0.25f, durationMillis = 180L)
+        }
+        compose.waitForIdle()
+        runBlocking {
+            assertEquals(ids, sessions.observeDraft().first()!!.exercises.map { it.id })
+        }
+        compose.onNode(hasScrollAction()).performScrollToIndex(0)
+        compose.waitForIdle()
+
+        // Arraste IMEDIATO pela alça SEM esperar longPressTimeoutMillis!
+        val header1Top = compose.onNodeWithTag("exercise-header-${ids[0]}").fetchSemanticsNode().boundsInRoot.top
+        val header2Bottom = compose.onNodeWithTag("exercise-header-${ids[1]}").fetchSemanticsNode().boundsInRoot.bottom
+        val distanceY = (header2Bottom - header1Top) + 140f
+
+        compose.onNodeWithTag("exercise-drag-${ids[0]}").performTouchInput {
+            down(center)
+            // Move imediatamente (apenas 16 ms, muito abaixo do longPressTimeoutMillis ~400 ms).
+            val steps = 10
+            val stepY = distanceY / steps
+            repeat(steps) {
+                advanceEventTime(16L)
+                moveBy(Offset(0f, stepY))
+            }
+            advanceEventTime(16L)
+            up()
+        }
+
+        val expectedAfterDrag = listOf(ids[1], ids[0], ids[2], ids[3], ids[4])
+        compose.waitUntil(10_000) {
+            runBlocking { sessions.observeDraft().first()?.exercises?.map { it.id } == expectedAfterDrag }
+        }
+        compose.waitForIdle()
+
+        // Altura do item ao sair do índice 0 permanece idêntica (sem salto de divisor condicional).
+        val ex1HeightAtOne = compose.onNodeWithTag("exercise-footer-${ids[0]}").fetchSemanticsNode().boundsInRoot.bottom -
+            compose.onNodeWithTag("exercise-header-${ids[0]}").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(
+            "Altura do exercício deve permanecer estável ao cruzar o índice 0 (antes=$ex1HeightAtZero, depois=$ex1HeightAtOne)",
+            abs(ex1HeightAtZero - ex1HeightAtOne) <= 2f,
+        )
+
+        // Ação de acessibilidade customizada continua funcionando na alça.
+        compose.onNodeWithTag("exercise-drag-${ids[1]}")
+            .assert(hasContentDescription("Reordenar Remada curvada. Arraste para mover"))
+        val customActions = compose.onNodeWithTag("exercise-drag-${ids[0]}")
+            .fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+        val moveUp = customActions.first { it.label == "Mover Supino reto para cima" }
+        compose.runOnIdle { assertTrue(moveUp.action()) }
+        compose.waitUntil(10_000) {
+            runBlocking { sessions.observeDraft().first()?.exercises?.map { it.id } == ids }
+        }
+    }
+
+    @Test
+    fun continuousAutoscrollReordersAcrossLongListEvenWhenFingerHoldsSteadyAtEdge() {
+        val ids = createWorkoutAndStart(
+            planName = "Plano Longo",
+            workoutName = "Full Body Extenso",
+            specs = listOf(
+                Triple("Exercicio 1 Supino", TrackingType.WEIGHT_REPS, 3),
+                Triple("Exercicio 2 Remada", TrackingType.WEIGHT_REPS, 2),
+                Triple("Exercicio 3 Agachamento", TrackingType.WEIGHT_REPS, 4),
+                Triple("Exercicio 4 Desenvolvimento", TrackingType.WEIGHT_REPS, 2),
+                Triple("Exercicio 5 Puxada", TrackingType.WEIGHT_REPS, 3),
+                Triple("Exercicio 6 Stiff", TrackingType.WEIGHT_REPS, 2),
+                Triple("Exercicio 7 Panturrilha", TrackingType.WEIGHT_REPS, 2),
+            ),
+        )
+        mountSession()
+        waitForExercise(ids[0])
+
+        val listBounds = compose.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot
+        val handleCenterY = compose.onNodeWithTag("exercise-drag-${ids[0]}").fetchSemanticsNode().boundsInRoot.center.y
+        // Leva o dedo para a borda inferior da viewport e mantém o dedo PARADO por ~1,4 s para acionar autoscroll contínuo.
+        val targetDeltaY = (listBounds.bottom - 36f) - handleCenterY
+        assertTrue("Viewport precisa comportar arraste até a borda inferior", targetDeltaY > 100f)
+
+        val dragNode = compose.onNodeWithTag("exercise-drag-${ids[0]}")
+        dragNode.performTouchInput {
+            down(center)
+            val steps = 12
+            val stepY = targetDeltaY / steps
+            repeat(steps) {
+                advanceEventTime(16L)
+                moveBy(Offset(0f, stepY))
+            }
+        }
+        // Mantém o dedo imóvel na borda inferior enquanto quadros reais rodam o Job contínuo de autoscroll
+        // até que o último exercício (Exercicio 7) entre na viewport.
+        compose.waitUntil(6_000) {
+            compose.onAllNodesWithTag("exercise-header-${ids[6]}").fetchSemanticsNodes().isNotEmpty()
+        }
+        dragNode.performTouchInput { up() }
+
+        compose.waitUntil(10_000) {
+            val currentOrder = runBlocking { sessions.observeDraft().first()?.exercises?.map { it.id }.orEmpty() }
+            currentOrder.indexOf(ids[0]) >= 3
+        }
+        val finalOrder = runBlocking { sessions.observeDraft().first()!!.exercises.map { it.id } }
+        assertTrue(
+            "Autoscroll contínuo deve levar o 1º exercício além da 3ª posição (ordem final: $finalOrder)",
+            finalOrder.indexOf(ids[0]) >= 3,
+        )
+        assertEquals("Nenhum exercício pode ser perdido ou duplicado", ids.toSet(), finalOrder.toSet())
+    }
+
+    @Test
+    fun simplifiedHeaderAccessibleProgressAndLiveSummaryMetricsWithoutRestOverlap() {
+        val ids = createWorkoutAndStart(
+            planName = "Plano Oculto No Header",
+            workoutName = "Treino Push A",
+            specs = listOf(
+                Triple("Supino inclinado", TrackingType.WEIGHT_REPS, 2),
+                Triple("Elevacao lateral", TrackingType.WEIGHT_REPS, 2),
+                Triple("Prancha isometrica", TrackingType.TIME, 1),
+            ),
+        )
+        val draft = runBlocking { sessions.observeDraft().first()!! }
+        val supinoSet1 = draft.exercises[0].sets[0].id
+        val supinoSet2 = draft.exercises[0].sets[1].id
+        val elevSet1 = draft.exercises[1].sets[0].id
+        val pranchaSet1 = draft.exercises[2].sets[0].id
+
+        runBlocking {
+            // Pré-preenche: série 1 com 0 kg x 10 (para validar 0 kg != —), série 2 com 60 kg x 8, elevação com 22.5 kg x 10, prancha 45 s.
+            sessions.updateSetValues(supinoSet1, SetValues(0.0, 10))
+            sessions.updateSetValues(supinoSet2, SetValues(60.0, 8))
+            sessions.updateSetValues(elevSet1, SetValues(22.5, 10))
+            sessions.updateSetValues(pranchaSet1, SetValues(durationSeconds = 45))
+        }
+        // Avança o relógio 12 min 05 s após startedAt para verificar formatação mm:ss.
+        clock.current = draft.startedAt.plusSeconds(12 * 60 + 5)
+
+        mountSession()
+        waitForExercise(ids[0])
+
+        // 1. Cabeçalho simplificado: exibe apenas workoutName, sem subtítulo com planName nem "0/5 séries".
+        compose.onNodeWithText("Treino Push A").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Plano Oculto No Header", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("0/5 séries", substring = true).fetchSemanticsNodes().size)
+
+        // 2. Barra de progresso permanece visível e acessível.
+        compose.onNodeWithTag("session-progress-bar")
+            .assertIsDisplayed()
+            .assert(hasContentDescription("0 de 5 séries concluídas"))
+
+        // 3. Cartão de resumo ao final da lista: estado inicial (0/5, volume "—", tempo "12:05").
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
+        compose.onNodeWithTag("session-summary-card").assertIsDisplayed()
+        compose.onNodeWithTag("session-summary-elapsed").assertTextContains("12:05")
+        compose.onNodeWithTag("session-summary-sets").assertTextContains("0/5")
+        compose.onNodeWithTag("session-summary-volume")
+            .assertTextContains("—")
+            .assert(hasContentDescription("Volume total: não disponível"))
+
+        // 4. Concluir série de TIME atualiza séries concluídas (1/5), mas volume continua "—".
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$pranchaSet1-primary"))
+        compose.onNodeWithTag("set-$pranchaSet1-primary").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("rest-banner").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("session-progress-bar").assert(hasContentDescription("1 de 5 séries concluídas"))
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
+        compose.onNodeWithTag("session-summary-sets").assertTextContains("1/5")
+        compose.onNodeWithTag("session-summary-volume").assertTextContains("—")
+
+        // Verifica que o cartão de resumo NÃO fica coberto pelo RestCard flutuante.
+        val summaryBounds = compose.onNodeWithTag("session-summary-card").fetchSemanticsNode().boundsInRoot
+        val restBounds = compose.onNodeWithTag("rest-banner").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "SessionSummaryCard (bottom=${summaryBounds.bottom}) não deve ficar coberto pelo RestCard (top=${restBounds.top})",
+            summaryBounds.bottom <= restBounds.top + 1f,
+        )
+
+        // 5. Concluir série com carga 0 kg x 10 distingue 0 kg de nulo ("—").
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$supinoSet1-primary"))
+        compose.onNodeWithTag("set-$supinoSet1-primary").performClick()
+        compose.waitUntil(10_000) {
+            runBlocking { sessions.observeDraft().first()?.completedSetCount == 2 }
+        }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
+        compose.onNodeWithTag("session-summary-sets").assertTextContains("2/5")
+        compose.onNodeWithTag("session-summary-volume").assertTextContains("0 kg")
+
+        // 6. Concluir 60 kg x 8 (480) + 22,5 kg x 10 (225) atualiza volume ao vivo para "705 kg".
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$supinoSet2-primary"))
+        compose.onNodeWithTag("set-$supinoSet2-primary").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$elevSet1-primary"))
+        compose.onNodeWithTag("set-$elevSet1-primary").performClick()
+        compose.waitUntil(10_000) {
+            runBlocking { sessions.observeDraft().first()?.completedSetCount == 4 }
+        }
+        compose.onNodeWithTag("session-progress-bar").assert(hasContentDescription("4 de 5 séries concluídas"))
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
+        compose.onNodeWithTag("session-summary-sets").assertTextContains("4/5")
+        compose.onNodeWithTag("session-summary-volume").assertTextContains("705 kg")
+    }
+
+    @Test
+    fun captureEtapaCVisualEvidence() {
+        Assume.assumeTrue(
+            "Captura visual opt-in (-e sessionEvidence true)",
+            InstrumentationRegistry.getArguments().getString("sessionEvidence") == "true",
+        )
+        val ids = createWorkoutAndStart(
+            planName = "Upper / Lower A5",
+            workoutName = "Upper A · Força",
+            specs = listOf(
+                Triple("Supino inclinado", TrackingType.WEIGHT_REPS, 3),
+                Triple("Remada curvada", TrackingType.WEIGHT_REPS, 3),
+                Triple("Desenvolvimento halter", TrackingType.WEIGHT_REPS, 3),
+                Triple("Prancha abdominal", TrackingType.TIME, 2),
+            ),
+        )
+        val draft = runBlocking { sessions.observeDraft().first()!! }
+        runBlocking {
+            draft.exercises[0].sets.forEach { set ->
+                sessions.saveSetAndSetCompleted(set.id, SetValues(65.0, 8), true)
+            }
+            sessions.saveSetAndSetCompleted(draft.exercises[1].sets[0].id, SetValues(55.0, 10), true)
+            sessions.updateSetValues(draft.exercises[1].sets[1].id, SetValues(55.0, 10))
+            sessions.updateSetValues(draft.exercises[1].sets[2].id, SetValues(55.0, 10))
+            sessions.updateSetValues(draft.exercises[2].sets[0].id, SetValues(22.5, 10))
+            sessions.saveSetAndSetCompleted(draft.exercises[3].sets[0].id, SetValues(durationSeconds = 45), true)
+            // Remove descanso inicial para capturar primeiro sem RestCard.
+            sessions.skipRest(draft.id)
+        }
+        clock.current = draft.startedAt.plusSeconds(32 * 60 + 18)
+
+        mountSession()
+        waitForExercise(ids[0])
+        // Aguarda a animação inicial de abertura da Activity do teste antes da 1ª captura de tela.
+        android.os.SystemClock.sleep(800L)
+
+        val triggerRestSetId = draft.exercises[1].sets[1].id
+
+        for ((themeName, isDark) in listOf("light" to false, "dark" to true)) {
+            compose.runOnIdle { dark.value = isDark }
+            compose.waitForIdle()
+
+            // 1. Topo com cabeçalho simplificado e lista de exercícios.
+            compose.onNode(hasScrollAction()).performScrollToIndex(0)
+            compose.waitForIdle()
+            capture(themeName, "01-session-header-exercises")
+
+            // 2. Estado de arraste ativo (elevação + borda Índigo Técnico + placeholder + dimming).
+            val dragNode = compose.onNodeWithTag("exercise-drag-${ids[0]}")
+            dragNode.performTouchInput {
+                down(center)
+                repeat(5) {
+                    advanceEventTime(16L)
+                    moveBy(Offset(0f, 36f))
+                }
+            }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("exercise-drag-placeholder-${ids[0]}").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            capture(themeName, "02-session-drag-active")
+            compose.onNodeWithTag("exercise-drag-placeholder-${ids[0]}").assertIsDisplayed()
+            dragNode.performTouchInput { cancel() }
+            compose.waitForIdle()
+
+            // 3. Final da lista com SessionSummaryCard sem RestCard.
+            compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
+            compose.waitForIdle()
+            capture(themeName, "03-session-summary-bottom")
+
+            // 4. Final da lista com RestCard ativo provando ausência de sobreposição.
+            if (!isDark) {
+                compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$triggerRestSetId-primary"))
+                compose.onNodeWithTag("set-$triggerRestSetId-primary").performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithTag("rest-banner").fetchSemanticsNodes().isNotEmpty()
+                }
+            } else {
+                // Garante RestCard ativo também no tema escuro (desmarca e conclui para reiniciar descanso).
+                runBlocking {
+                    sessions.saveSetAndSetCompleted(triggerRestSetId, SetValues(55.0, 10), false)
+                    sessions.saveSetAndSetCompleted(triggerRestSetId, SetValues(55.0, 10), true)
+                }
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithTag("rest-banner").fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
+            compose.waitForIdle()
+            capture(themeName, "04-session-summary-with-rest")
+
+            if (!isDark) {
+                runBlocking { sessions.skipRest(draft.id) }
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithTag("rest-banner").fetchSemanticsNodes().isEmpty()
+                }
+            }
+        }
+    }
+
+    private fun capture(theme: String, name: String) {
+        compose.waitForIdle()
+        val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "s14-session-evidence/$theme").apply { mkdirs() }
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        File(dir, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        bitmap.recycle()
+    }
+}
