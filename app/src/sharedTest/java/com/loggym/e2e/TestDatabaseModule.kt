@@ -42,6 +42,9 @@ object TestDatabaseModule {
     @Provides @Singleton
     fun providePreferences(): UserPreferencesRepository = com.loggym.FakeUserPreferences()
 
+    @Provides @Singleton
+    fun provideDraftTimerStore(): DraftTimerStore = com.loggym.FakeDraftTimerStore()
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): LogGymDatabase =

@@ -1,9 +1,11 @@
 package com.loggym.di
 
+import com.loggym.data.preferences.DataStoreDraftTimerStore
 import com.loggym.data.preferences.DataStoreUserPreferencesRepository
 import com.loggym.data.repository.ExerciseRepositoryImpl
 import com.loggym.data.repository.PlanRepositoryImpl
 import com.loggym.data.repository.SessionRepositoryImpl
+import com.loggym.domain.repository.DraftTimerStore
 import com.loggym.domain.repository.ExerciseRepository
 import com.loggym.domain.repository.PlanRepository
 import com.loggym.domain.repository.SessionRepository
@@ -21,6 +23,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindBackupRepository(impl: com.loggym.data.backup.BackupRepositoryImpl): com.loggym.domain.backup.BackupRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindDraftTimerStore(impl: DataStoreDraftTimerStore): DraftTimerStore
 
     @Binds
     @Singleton

@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.loggym.R
 import com.loggym.domain.model.Session
@@ -79,7 +83,9 @@ import com.loggym.ui.components.LogGymHomeTitle
 import com.loggym.ui.navigation.RootNavigationLock
 import com.loggym.ui.theme.LogGymSpacing
 import com.loggym.ui.theme.logGymSuccessColor
-import com.loggym.ui.util.formatTime
+import com.loggym.ui.util.DraftStartDisplay
+import com.loggym.ui.util.draftStartDisplay
+import java.time.Instant
 
 private const val WORKOUT_PREVIEW_LIMIT = 5
 private const val DRAFT_PREVIEW_LIMIT = 4
@@ -96,6 +102,19 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var draftToDiscard by rememberSaveable { mutableStateOf<Long?>(null) }
+    var referenceNow by remember(viewModel, state.draft?.id, state.draft?.startedAt) {
+        mutableStateOf(viewModel.currentInstant())
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                referenceNow = viewModel.currentInstant()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let { message ->
@@ -123,6 +142,7 @@ fun HomeScreen(
                     DraftCard(
                         draft = draft,
                         activePlanName = state.activePlan?.name,
+                        referenceNow = referenceNow,
                         enabled = !state.isBusy,
                         onResume = onOpenSession,
                         onDiscard = { draftToDiscard = draft.id },
@@ -203,6 +223,7 @@ fun HomeScreen(
 private fun DraftCard(
     draft: Session,
     activePlanName: String?,
+    referenceNow: Instant,
     enabled: Boolean,
     onResume: () -> Unit,
     onDiscard: () -> Unit,
@@ -292,8 +313,16 @@ private fun DraftCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val progressText = when (val start = draft.startedAt.draftStartDisplay(referenceNow)) {
+                    is DraftStartDisplay.Today ->
+                        resources.getString(R.string.home_draft_progress, start.time, done, total)
+                    is DraftStartDisplay.Yesterday ->
+                        resources.getString(R.string.home_draft_progress_yesterday, start.time, done, total)
+                    is DraftStartDisplay.OnDate ->
+                        resources.getString(R.string.home_draft_progress_date, start.date, start.time, done, total)
+                }
                 Text(
-                    text = resources.getString(R.string.home_draft_progress, draft.startedAt.formatTime(), done, total),
+                    text = progressText,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (total > 0) {

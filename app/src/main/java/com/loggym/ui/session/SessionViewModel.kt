@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.loggym.domain.logic.SetValues
 import com.loggym.domain.logic.WeightFormat
 import com.loggym.domain.model.*
+import com.loggym.domain.repository.DraftTimerRecord
+import com.loggym.domain.repository.DraftTimerStore
+import com.loggym.domain.repository.InMemoryDraftTimerStore
 import com.loggym.domain.repository.SessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.*
@@ -61,6 +64,7 @@ data class SessionUiState(
     val dialog: SessionDialog? = null,
     val clearExerciseId: Long? = null,
     val remainingSeconds: Long? = null,
+    val elapsedSeconds: Long = 0L,
     val exitReady: Boolean = false,
     val autoCompleteEnabled: Boolean = false,
     val preferenceError: Int? = null,
@@ -79,12 +83,14 @@ class SessionViewModel @Inject constructor(
     private val clock: Clock,
     private val persistence: com.loggym.domain.backup.PersistenceCoordinator = com.loggym.domain.backup.PersistenceCoordinator(),
     private val preferences: com.loggym.domain.repository.UserPreferencesRepository? = null,
+    private val draftTimerStore: DraftTimerStore = InMemoryDraftTimerStore(),
 ) : ViewModel() {
     private val persistenceContext = persistence.context()
 
     private val state = MutableStateFlow(SessionUiState())
     val uiState: StateFlow<SessionUiState> = state.asStateFlow()
     private val mutex = Mutex()
+    private val timerMutex = Mutex()
     private val debounces = mutableMapOf<Long, Job>()
     private var ticker: Job? = null
     private var observing: Job? = null
@@ -94,6 +100,9 @@ class SessionViewModel @Inject constructor(
     private var historyOpen = false
     private val eligible = mutableMapOf<Long, Long>()
     private val pendingAutomatic = mutableMapOf<Long, Long>()
+    @Volatile private var timerRecord: DraftTimerRecord? = null
+    @Volatile private var timerTerminated = false
+    @Volatile private var timerPausedForExit = false
 
     fun retryPreference() {
         preferenceObservation?.cancel()
@@ -159,7 +168,15 @@ class SessionViewModel @Inject constructor(
     }
 
     private val backupRegistration = persistence.register(com.loggym.domain.backup.PendingWrites { prepareSnapshot() })
-    override fun onCleared() { backupRegistration.close() }
+    override fun onCleared() {
+        backupRegistration.close()
+        if (!timerTerminated && !timerPausedForExit && !state.value.exitReady) {
+            val record = timerRecord
+            if (record != null && record.activeSinceMillis != null) {
+                draftTimerStore.pauseAsync(record.sessionId, record.startedAtMillis, clock.instant().toEpochMilli())
+            }
+        }
+    }
     private suspend fun prepareSnapshot(): com.loggym.domain.backup.PreparedWrites = withContext(Dispatchers.Main.immediate + persistenceContext) {
         interruptEditing()
         cancelDebounces()
@@ -194,7 +211,73 @@ class SessionViewModel @Inject constructor(
                     }.orEmpty()
                     current.copy(isLoading = false, session = session, entries = entries)
                 }
+                syncDraftTimer(session)
                 tick()
+            }
+        }
+    }
+
+    private suspend fun syncDraftTimer(session: Session?) {
+        if (session == null) {
+            timerMutex.withLock { timerRecord = null }
+            return
+        }
+        if (timerTerminated || timerPausedForExit || state.value.exitReady) return
+        val startedAtMillis = session.startedAt.toEpochMilli()
+        val current = timerRecord
+        if (current != null && current.matches(session.id, startedAtMillis) && current.activeSinceMillis != null) {
+            return
+        }
+        timerMutex.withLock {
+            if (timerTerminated || timerPausedForExit || state.value.exitReady) return@withLock
+            val existing = timerRecord
+            if (existing != null && existing.matches(session.id, startedAtMillis) && existing.activeSinceMillis != null) {
+                return@withLock
+            }
+            val nowMillis = clock.instant().toEpochMilli()
+            timerRecord = try {
+                draftTimerStore.ensureActive(session.id, startedAtMillis, nowMillis)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                DraftTimerRecord(
+                    sessionId = session.id,
+                    startedAtMillis = startedAtMillis,
+                    accumulatedMillis = existing?.takeIf { it.matches(session.id, startedAtMillis) }?.accumulatedMillis ?: 0L,
+                    activeSinceMillis = nowMillis,
+                )
+            }
+        }
+    }
+
+    private suspend fun pauseDraftTimer() {
+        val session = state.value.session ?: return
+        val startedAtMillis = session.startedAt.toEpochMilli()
+        timerMutex.withLock {
+            val nowMillis = clock.instant().toEpochMilli()
+            val paused = draftTimerStore.pause(session.id, startedAtMillis, nowMillis)
+            if (paused != null && paused.matches(session.id, startedAtMillis)) {
+                timerRecord = paused
+            } else {
+                val current = timerRecord?.takeIf { it.matches(session.id, startedAtMillis) }
+                if (current != null && current.activeSinceMillis != null) {
+                    timerRecord = current.copy(
+                        accumulatedMillis = current.elapsedMillis(nowMillis),
+                        activeSinceMillis = null,
+                    )
+                }
+            }
+        }
+        tick()
+    }
+
+    private suspend fun clearDraftTimer(sessionId: Long) {
+        timerTerminated = true
+        timerMutex.withLock {
+            timerRecord = null
+            try {
+                draftTimerStore.clearForSession(sessionId)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
             }
         }
     }
@@ -205,6 +288,8 @@ class SessionViewModel @Inject constructor(
         if (active) ticker = viewModelScope.launch(persistenceContext) {
             while (isActive) { tick(); delay(1_000) }
         } else {
+            // Segundo plano (ON_STOP), bloqueio de tela ou troca de app não pausa o cronômetro:
+            // apenas suspende o ticker visual e persiste alterações pendentes.
             cancelDebounces()
             viewModelScope.launch(persistenceContext) { mutex.withLock { flush() } }
         }
@@ -212,11 +297,18 @@ class SessionViewModel @Inject constructor(
 
     private fun tick() {
         val now = clock.instant()
+        val session = state.value.session
         // Derivado do instante persistido: recomposição/retomada não reexibe aviso antigo.
-        val timer = state.value.session?.restTimer?.takeIf { now.isBefore(it.endsAt.plusSeconds(5)) }
+        val timer = session?.restTimer?.takeIf { now.isBefore(it.endsAt.plusSeconds(5)) }
         val remaining = timer?.remaining(now)
         val seconds = remaining?.let { it.seconds + if (it.nano > 0) 1 else 0 }
-        state.update { it.copy(remainingSeconds = seconds) }
+        val elapsed = session?.let { activeSession ->
+            val record = timerRecord?.takeIf {
+                it.matches(activeSession.id, activeSession.startedAt.toEpochMilli())
+            }
+            record?.elapsedSeconds(now.toEpochMilli()) ?: 0L
+        } ?: 0L
+        state.update { it.copy(remainingSeconds = seconds, elapsedSeconds = elapsed) }
     }
 
     fun edit(setId: Long, transform: (SetEntry) -> SetEntry) {
@@ -396,7 +488,16 @@ class SessionViewModel @Inject constructor(
     }
     fun back() = operation {
         cancelDebounces()
-        if (flush()) state.update { it.copy(exitReady = true) }
+        if (flush()) {
+            timerPausedForExit = true
+            try {
+                pauseDraftTimer()
+                state.update { it.copy(exitReady = true) }
+            } catch (error: Throwable) {
+                timerPausedForExit = false
+                throw error
+            }
+        }
     }
     fun retry() {
         if (state.value.session == null || observationFailed) { state.update { it.copy(isLoading = true, error = null) }; observe() }
@@ -416,7 +517,10 @@ class SessionViewModel @Inject constructor(
         val id = state.value.session?.id ?: return
         if (!flush()) return
         when (repository.finishSession(id)) {
-            FinishSessionResult.Finished -> state.update { it.copy(exitReady = true, dialog = null) }
+            FinishSessionResult.Finished -> {
+                clearDraftTimer(id)
+                state.update { it.copy(exitReady = true, dialog = null) }
+            }
             FinishSessionResult.NoCompletedSets -> state.update { it.copy(message = R.string.session_mark_one, dialog = null) }
             FinishSessionResult.NotADraft -> error("O treino não está mais em andamento.")
         }
@@ -428,6 +532,7 @@ class SessionViewModel @Inject constructor(
         cancelDebounces()
         val id = state.value.session?.id ?: return@operation
         check(repository.discardSession(id)) { "O treino não está mais em andamento." }
+        clearDraftTimer(id)
         state.update { it.copy(entries = emptyMap(), dialog = null, exitReady = true) }
     }
     fun messageShown() { state.update { it.copy(message = null) } }

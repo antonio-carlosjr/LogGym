@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.loggym.data.local.*
+import com.loggym.data.preferences.DataStoreDraftTimerStore
 import com.loggym.data.preferences.DataStoreUserPreferencesRepository
 import com.loggym.data.repository.*
 import com.loggym.domain.backup.*
@@ -26,12 +27,14 @@ class BackupEngineTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private lateinit var db: LogGymDatabase
     private lateinit var preferences: DataStoreUserPreferencesRepository
+    private lateinit var draftTimerStore: DataStoreDraftTimerStore
     private lateinit var coordinator: PersistenceCoordinator
     private lateinit var engine: BackupEngine
     private lateinit var plans: PlanRepositoryImpl
     private lateinit var sessions: SessionRepositoryImpl
     private lateinit var exercises: ExerciseRepositoryImpl
     private lateinit var store: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+    private lateinit var timerDataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
     private val clock = Clock.fixed(Instant.parse("2026-01-01T12:00:00Z"), ZoneOffset.UTC)
     private val name = "backup-test-${UUID.randomUUID()}.db"
     private val tokens = mutableListOf<String>()
@@ -43,11 +46,15 @@ class BackupEngineTest {
         store = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = preferenceScope) {
             java.io.File(context.filesDir, "$name.preferences_pb")
         }
+        timerDataStore = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = preferenceScope) {
+            java.io.File(context.filesDir, "$name-timer.preferences_pb")
+        }
         preferences = DataStoreUserPreferencesRepository(store, coordinator)
+        draftTimerStore = DataStoreDraftTimerStore(timerDataStore, coordinator, preferenceScope)
         preferences.replace(PersistedPreferences(UserSettings(), true))
-        engine = BackupEngine(context, db, preferences, coordinator, clock)
+        engine = BackupEngine(context, db, preferences, coordinator, clock, draftTimerStore)
         plans = PlanRepositoryImpl(db, db.planDao(), db.exerciseDao(), clock, coordinator)
-        sessions = SessionRepositoryImpl(db, db.sessionDao(), db.planDao(), clock, preferences, coordinator)
+        sessions = SessionRepositoryImpl(db, db.sessionDao(), db.planDao(), clock, preferences, coordinator, draftTimerStore)
         exercises = ExerciseRepositoryImpl(db, db.exerciseDao(), coordinator)
     }
     private suspend fun restart() {
@@ -57,18 +64,24 @@ class BackupEngineTest {
         store = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = preferenceScope) {
             java.io.File(context.filesDir, "$name.preferences_pb")
         }
+        timerDataStore = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = preferenceScope) {
+            java.io.File(context.filesDir, "$name-timer.preferences_pb")
+        }
         coordinator = PersistenceCoordinator()
         db = Room.databaseBuilder(context, LogGymDatabase::class.java, name).build()
         preferences = DataStoreUserPreferencesRepository(store, coordinator)
-        engine = BackupEngine(context, db, preferences, coordinator, clock)
+        draftTimerStore = DataStoreDraftTimerStore(timerDataStore, coordinator, preferenceScope)
+        engine = BackupEngine(context, db, preferences, coordinator, clock, draftTimerStore)
         engine.recover()
         plans = PlanRepositoryImpl(db, db.planDao(), db.exerciseDao(), clock, coordinator)
-        sessions = SessionRepositoryImpl(db, db.sessionDao(), db.planDao(), clock, preferences, coordinator)
+        sessions = SessionRepositoryImpl(db, db.sessionDao(), db.planDao(), clock, preferences, coordinator, draftTimerStore)
         exercises = ExerciseRepositoryImpl(db, db.exerciseDao(), coordinator)
     }
     @After fun close() {
         db.close(); context.deleteDatabase(name)
-        preferenceScope.cancel(); java.io.File(context.filesDir, "$name.preferences_pb").delete()
+        preferenceScope.cancel()
+        java.io.File(context.filesDir, "$name.preferences_pb").delete()
+        java.io.File(context.filesDir, "$name-timer.preferences_pb").delete()
         tokens.forEach { t -> listOf("import", "export", "undo").forEach { engine.file(t, it).delete() } }
     }
     private suspend fun fixture(): Long {
@@ -265,5 +278,68 @@ class BackupEngineTest {
         assertEquals("Destino anterior", plans.observePlan(plan).first()!!.name)
         assertFalse(preferences.snapshot().settings.autoCompleteEnabled)
         assertEquals(original, sessions.observeDraft().first())
+    }
+
+    @Test fun committedRestoreInvalidatesDraftTimerEvenWithIdenticalSessionIdAndStartedAt() = runBlocking {
+        fixture()
+        val draft = sessions.observeDraft().first()!!
+        val t = exported(BackupMode.FULL)
+
+        // Simula tempo local acumulado para o mesmo (session_id, started_at) presente no backup.
+        val baseMillis = draft.startedAt.toEpochMilli()
+        draftTimerStore.ensureActive(draft.id, baseMillis, baseMillis)
+        draftTimerStore.pause(draft.id, baseMillis, baseMillis + 600_000L)
+        assertEquals(600_000L, draftTimerStore.read()!!.accumulatedMillis)
+
+        // Restauração confirmada deve limpar o timer local mesmo com chaves idênticas.
+        assertTrue(engine.restore(t))
+        val restoredDraft = sessions.observeDraft().first()!!
+        assertEquals(draft.id, restoredDraft.id)
+        assertEquals(draft.startedAt, restoredDraft.startedAt)
+        assertNull(draftTimerStore.read())
+    }
+
+    @Test fun rollbackPreservesDraftTimerWhileCommittedCrashRecoveryClearsIt() = runBlocking {
+        fixture()
+        val draft = sessions.observeDraft().first()!!
+        val baseMillis = draft.startedAt.toEpochMilli()
+        draftTimerStore.ensureActive(draft.id, baseMillis, baseMillis)
+        draftTimerStore.pause(draft.id, baseMillis, baseMillis + 180_000L)
+
+        // Falha antes de COMMITTED (rollback) preserva o cronômetro local.
+        val rollbackToken = exported(BackupMode.FULL)
+        engine.checkpoint = { if (it == "preferences_applied") throw IOException("simulada") }
+        assertFalse(engine.restore(rollbackToken))
+        assertEquals(180_000L, draftTimerStore.read()!!.accumulatedMillis)
+        engine.checkpoint = {}
+
+        // Morte do processo após COMMITTED limpa o cronômetro durante recover().
+        val commitToken = exported(BackupMode.FULL)
+        engine.checkpoint = { if (it == "committed") throw ProcessDeath() }
+        assertTrue(runCatching { engine.restore(commitToken) }.exceptionOrNull() is ProcessDeath)
+        restart()
+        assertEquals(PersistencePhase.READY, coordinator.phase.value)
+        assertNull(draftTimerStore.read())
+    }
+
+    @Test fun repositoryFinishAndDiscardClearDraftTimerWithoutAffectingOtherSessions() = runBlocking {
+        fixture()
+        val draft = sessions.observeDraft().first()!!
+        val baseMillis = draft.startedAt.toEpochMilli()
+        draftTimerStore.ensureActive(draft.id, baseMillis, baseMillis)
+        draftTimerStore.pause(draft.id, baseMillis, baseMillis + 120_000L)
+
+        // Descarte (como feito pela Home ou pela execução) limpa o registro da sessão descartada.
+        assertTrue(sessions.discardSession(draft.id))
+        assertNull(draftTimerStore.read())
+
+        // Finalização também limpa o registro da sessão finalizada sem afetar outro session_id.
+        val workoutId = plans.observeActivePlan().first()!!.workouts.first().id
+        assertTrue(sessions.startSession(workoutId) is StartSessionResult.Started)
+        val second = sessions.observeDraft().first()!!
+        draftTimerStore.ensureActive(second.id, second.startedAt.toEpochMilli(), second.startedAt.toEpochMilli())
+        sessions.saveSetAndSetCompleted(second.exercises.first().sets.first().id, SetValues(40.0, 10), true)
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(second.id))
+        assertNull(draftTimerStore.read())
     }
 }

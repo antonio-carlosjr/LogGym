@@ -8,6 +8,8 @@ import com.loggym.data.local.LogGymDatabase
 import com.loggym.domain.backup.*
 import com.loggym.domain.model.ThemeMode
 import com.loggym.domain.model.UserSettings
+import com.loggym.domain.repository.DraftTimerStore
+import com.loggym.domain.repository.NoOpDraftTimerStore
 import com.loggym.domain.repository.PersistedPreferences
 import com.loggym.domain.repository.UserPreferencesRepository
 import java.io.File
@@ -27,6 +29,7 @@ class BackupEngine @Inject constructor(
     private val preferences: UserPreferencesRepository,
     private val coordinator: PersistenceCoordinator,
     private val clock: Clock,
+    private val draftTimerStore: DraftTimerStore = NoOpDraftTimerStore,
 ) {
     private var bootstrapped = false
     internal var checkpoint: (String) -> Unit = {}
@@ -159,6 +162,11 @@ class BackupEngine @Inject constructor(
     private suspend fun cleanup() {
         val entry = journal() ?: return
         check(entry.phase in setOf("COMMITTED", "ROLLED_BACK"))
+        if (entry.phase == "COMMITTED") {
+            // Invalida o cronômetro local do rascunho após confirmação da restauração,
+            // impedindo reaproveitamento mesmo que o backup restaurado tenha o mesmo session_id e started_at.
+            draftTimerStore.clearAll()
+        }
         // O estado final é durável; a falta do undo após esse ponto é segura.
         if (file(entry.token, "undo").exists() && !file(entry.token, "undo").delete()) return
         file(entry.token, "import").delete()

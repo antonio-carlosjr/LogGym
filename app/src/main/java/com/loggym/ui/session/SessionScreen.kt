@@ -1,10 +1,12 @@
 package com.loggym.ui.session
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -17,15 +19,19 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -46,7 +52,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.loggym.R
+import com.loggym.domain.logic.SessionMetrics
+import com.loggym.domain.logic.SessionSummaryMetrics
 import com.loggym.domain.model.*
+import com.loggym.ui.components.LogGymCardDefaults
 import com.loggym.ui.history.ExerciseHistorySheet
 import com.loggym.ui.history.ExerciseHistoryViewModel
 import com.loggym.ui.theme.LogGymSpacing
@@ -94,8 +103,12 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val reorder = remember(listState, viewModel) {
-        SessionExerciseReorderState(listState, scope, haptic, viewModel::reorderExercises)
+    val density = LocalDensity.current
+    val reorder = remember(listState, viewModel, density) {
+        SessionExerciseReorderState(listState, scope, haptic, density, viewModel::reorderExercises)
+    }
+    DisposableEffect(reorder) {
+        onDispose { reorder.dispose() }
     }
     LaunchedEffect(state.busy, editingId, historyId, state.dialog) {
         if (state.busy || editingId != null || historyId != null || state.dialog != null) reorder.cancelDrag()
@@ -122,16 +135,11 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
         topBar = {
             Column {
                 TopAppBar(title = {
-                    Column {
-                        Text(state.session?.workoutName ?: resources.getString(R.string.ui_treino),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        state.session?.let { session ->
-                            val total = session.completedSetCount + session.pendingSetCount
-                            Text("${session.planName} · " + resources.getString(R.string.session_progress, session.completedSetCount, total),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    Text(
+                        state.session?.workoutName ?: resources.getString(R.string.ui_treino),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }, navigationIcon = {
                     IconButton(onClick = viewModel::back, enabled = !state.busy) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = resources.getString(R.string.ui_voltar_e_salvar))
@@ -156,8 +164,22 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                 })
                 state.session?.let { session ->
                     val total = session.completedSetCount + session.pendingSetCount
-                    if (total > 0) LinearProgressIndicator(progress = { session.completedSetCount.toFloat() / total },
-                        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {}, drawStopIndicator = {})
+                    if (total > 0) {
+                        val progressDescription = pluralStringResource(
+                            R.plurals.session_progress_cd,
+                            total,
+                            session.completedSetCount,
+                            total,
+                        )
+                        LinearProgressIndicator(
+                            progress = { session.completedSetCount.toFloat() / total },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("session-progress-bar")
+                                .semantics { contentDescription = progressDescription },
+                            drawStopIndicator = {},
+                        )
+                    }
                 }
             }
         },
@@ -185,7 +207,12 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
             state = listState,
-            contentPadding = PaddingValues(horizontal = LogGymSpacing.screen, vertical = LogGymSpacing.small),
+            contentPadding = PaddingValues(
+                start = LogGymSpacing.screen,
+                end = LogGymSpacing.screen,
+                top = LogGymSpacing.extraSmall,
+                bottom = LogGymSpacing.section,
+            ),
         ) {
             if (state.isLoading) item { CircularProgressIndicator() }
             state.error?.let { error -> item {
@@ -201,66 +228,95 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                 Text(resources.getString(R.string.ui_nenhum_treino_em_andamento))
                 TextButton(onClick = viewModel::back, enabled = !state.busy) { Text(resources.getString(R.string.ui_voltar_a_home)) }
             }
-            if (session != null) displayedExercises.forEachIndexed { exerciseIndex, exercise ->
-                item(key = SessionExerciseReorderState.exerciseKey(exercise.id)) {
-                    var exerciseMenu by remember { mutableStateOf(false) }
-                    val isDragging = reorder.draggedId == exercise.id
-                    val canReorder = displayedExercises.size > 1 && !state.busy
-                    val dragHandleDescription = stringResource(R.string.exercise_drag_handle, exercise.name)
-                    val moveUpLabel = stringResource(R.string.ui_mover_1_s_para_cima, exercise.name)
-                    val moveDownLabel = stringResource(R.string.ui_mover_1_s_para_baixo, exercise.name)
-                    val reorderActions = buildList {
-                        if (canReorder && exerciseIndex > 0) {
-                            add(CustomAccessibilityAction(moveUpLabel) { viewModel.moveExercise(exercise.id, -1); true })
+            if (session != null) {
+                displayedExercises.forEachIndexed { exerciseIndex, exercise ->
+                    item(key = SessionExerciseReorderState.exerciseKey(exercise.id)) {
+                        var exerciseMenu by remember { mutableStateOf(false) }
+                        val isDragging = reorder.draggedId == exercise.id
+                        val isSettling = reorder.settlingId == exercise.id
+                        val isAnyDragging = reorder.draggedId != null
+                        val canReorder = displayedExercises.size > 1 && !state.busy
+                        val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "exercise-drag-elevation")
+                        val itemAlpha by animateFloatAsState(
+                            if (isAnyDragging && !isDragging) 0.58f else 1f,
+                            label = "exercise-drag-dim",
+                        )
+                        val itemScale by animateFloatAsState(if (isDragging) 1.015f else 1f, label = "exercise-drag-scale")
+                        val dividerColor = MaterialTheme.colorScheme.outlineVariant
+                        val dragHandleDescription = stringResource(R.string.exercise_drag_handle, exercise.name)
+                        val moveUpLabel = stringResource(R.string.ui_mover_1_s_para_cima, exercise.name)
+                        val moveDownLabel = stringResource(R.string.ui_mover_1_s_para_baixo, exercise.name)
+                        val reorderActions = buildList {
+                            if (canReorder && exerciseIndex > 0) {
+                                add(CustomAccessibilityAction(moveUpLabel) { viewModel.moveExercise(exercise.id, -1); true })
+                            }
+                            if (canReorder && exerciseIndex < displayedExercises.lastIndex) {
+                                add(CustomAccessibilityAction(moveDownLabel) { viewModel.moveExercise(exercise.id, 1); true })
+                            }
                         }
-                        if (canReorder && exerciseIndex < displayedExercises.lastIndex) {
-                            add(CustomAccessibilityAction(moveDownLabel) { viewModel.moveExercise(exercise.id, 1); true })
-                        }
-                    }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .then(if (isDragging) Modifier else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
-                            .zIndex(if (isDragging) 1f else 0f),
-                    ) {
-                        if (isDragging) {
-                            // Destaque discreto da posição de destino onde o exercício será solto.
-                            Box(
-                                Modifier
-                                    .matchParentSize()
-                                    .padding(top = if (exerciseIndex > 0) LogGymSpacing.medium + 20.dp else 0.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
-                                        RoundedCornerShape(12.dp),
-                                    )
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                        RoundedCornerShape(12.dp),
-                                    ),
-                            )
-                        }
-                        Column(Modifier.fillMaxWidth()) {
-                            if (exerciseIndex > 0) HorizontalDivider(
-                                Modifier.padding(top = LogGymSpacing.medium, bottom = 20.dp),
-                                color = if (isDragging) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
-                            )
+                        // Padding vertical uniforme e divisor desenhado via drawBehind preservam altura
+                        // idêntica ao cruzar o índice 0, evitando saltos durante o arraste.
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (isDragging || isSettling) Modifier
+                                    else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                                )
+                                .zIndex(when {
+                                    isDragging -> 2f
+                                    isSettling -> 1f
+                                    else -> 0f
+                                })
+                                .drawBehind {
+                                    if (exerciseIndex > 0 && !isDragging && !isSettling) {
+                                        val stroke = 1.dp.toPx()
+                                        drawLine(
+                                            color = dividerColor,
+                                            start = Offset(0f, stroke / 2f),
+                                            end = Offset(size.width, stroke / 2f),
+                                            strokeWidth = stroke,
+                                        )
+                                    }
+                                }
+                                .padding(vertical = LogGymSpacing.medium),
+                        ) {
+                            if (isDragging) {
+                                // Destaque discreto da posição de destino onde o exercício será solto.
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .testTag("exercise-drag-placeholder-${exercise.id}")
+                                        .background(
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                                            RoundedCornerShape(12.dp),
+                                        )
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                                            RoundedCornerShape(12.dp),
+                                        ),
+                                )
+                            }
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .graphicsLayer {
-                                        if (isDragging) {
-                                            translationY = reorder.dragOffsetY
-                                            scaleX = 1.01f
-                                            scaleY = 1.01f
+                                        translationY = when {
+                                            isDragging -> reorder.dragOffsetY
+                                            isSettling -> reorder.settlingOffsetY
+                                            else -> 0f
                                         }
+                                        scaleX = itemScale
+                                        scaleY = itemScale
+                                        alpha = itemAlpha
                                     },
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
-                                shadowElevation = if (isDragging) 6.dp else 0.dp,
+                                shadowElevation = elevation,
                                 border = if (isDragging) BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                    1.5.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
                                 ) else null,
                             ) {
                                 Column(Modifier.fillMaxWidth()) {
@@ -278,16 +334,16 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                                 }
                                                 .pointerInput(exercise.id, canReorder) {
                                                     if (!canReorder) return@pointerInput
-                                                    detectDragGesturesAfterLongPress(
+                                                    detectVerticalDragGestures(
                                                         onDragStart = {
                                                             focus.clearFocus()
                                                             keyboard?.hide()
                                                             viewModel.interruptEditing()
                                                             reorder.startDrag(exercise.id, currentDisplayedIds)
                                                         },
-                                                        onDrag = { change, dragAmount ->
+                                                        onVerticalDrag = { change, dragAmount ->
                                                             change.consume()
-                                                            reorder.dragBy(dragAmount.y)
+                                                            reorder.dragBy(dragAmount)
                                                         },
                                                         onDragEnd = { reorder.endDrag(persistedIds) },
                                                         onDragCancel = { reorder.cancelDrag() },
@@ -373,6 +429,14 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                             }
                         }
                     }
+                }
+                item(key = "session-summary") {
+                    val summaryMetrics = remember(session) { SessionMetrics.summarize(session) }
+                    SessionSummaryCard(
+                        elapsedSeconds = state.elapsedSeconds,
+                        metrics = summaryMetrics,
+                        modifier = Modifier.padding(top = LogGymSpacing.medium),
+                    )
                 }
             }
         }
@@ -469,5 +533,170 @@ private fun RestCard(seconds: Long, totalSeconds: Long, enabled: Boolean, onSkip
                 modifier = Modifier.fillMaxWidth().padding(end = 12.dp).height(6.dp).clearAndSetSemantics {},
                 drawStopIndicator = {})
         }
+    }
+}
+
+/** Resumo compacto ao final da sessão: tempo ativo decorrido, séries concluídas e Volume Load (Etapa C). */
+@Composable
+private fun SessionSummaryCard(
+    elapsedSeconds: Long,
+    metrics: SessionSummaryMetrics,
+    modifier: Modifier = Modifier,
+) {
+    val elapsedText = SessionMetrics.formatElapsedDuration(elapsedSeconds)
+    val setsText = stringResource(R.string.session_summary_sets_value, metrics.completedSets, metrics.totalSets)
+    val volumeText = SessionMetrics.formatVolumeKg(metrics.totalVolumeKg)
+    val elapsedLabel = stringResource(R.string.session_summary_elapsed_label)
+    val setsLabel = stringResource(R.string.session_summary_sets_label)
+    val volumeLabel = stringResource(R.string.session_summary_volume_label)
+    val setsDescription = pluralStringResource(
+        R.plurals.session_summary_sets_cd,
+        metrics.totalSets,
+        metrics.completedSets,
+        metrics.totalSets,
+    )
+    val volumeDescription = if (metrics.totalVolumeKg == null) {
+        stringResource(R.string.session_summary_volume_unavailable_cd)
+    } else null
+    val fontScale = LocalDensity.current.fontScale
+
+    OutlinedCard(
+        modifier = modifier.fillMaxWidth().testTag("session-summary-card"),
+        colors = LogGymCardDefaults.colors(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(LogGymSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
+        ) {
+            Text(
+                text = stringResource(R.string.session_summary_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                when {
+                    maxWidth >= 280.dp && fontScale <= 1.25f -> Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
+                    ) {
+                        SessionMetricItem(
+                            value = elapsedText,
+                            label = elapsedLabel,
+                            tag = "session-summary-elapsed",
+                            modifier = Modifier.weight(1f),
+                        )
+                        SessionMetricItem(
+                            value = setsText,
+                            label = setsLabel,
+                            tag = "session-summary-sets",
+                            description = setsDescription,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SessionMetricItem(
+                            value = volumeText,
+                            label = volumeLabel,
+                            tag = "session-summary-volume",
+                            description = volumeDescription,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    maxWidth >= 240.dp && fontScale <= 1.5f -> Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
+                        ) {
+                            SessionMetricItem(
+                                value = elapsedText,
+                                label = elapsedLabel,
+                                tag = "session-summary-elapsed",
+                                modifier = Modifier.weight(1f),
+                            )
+                            SessionMetricItem(
+                                value = setsText,
+                                label = setsLabel,
+                                tag = "session-summary-sets",
+                                description = setsDescription,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        SessionMetricItem(
+                            value = volumeText,
+                            label = volumeLabel,
+                            tag = "session-summary-volume",
+                            description = volumeDescription,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    else -> Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+                    ) {
+                        SessionMetricItem(
+                            value = elapsedText,
+                            label = elapsedLabel,
+                            tag = "session-summary-elapsed",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        SessionMetricItem(
+                            value = setsText,
+                            label = setsLabel,
+                            tag = "session-summary-sets",
+                            description = setsDescription,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        SessionMetricItem(
+                            value = volumeText,
+                            label = volumeLabel,
+                            tag = "session-summary-volume",
+                            description = volumeDescription,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionMetricItem(
+    value: String,
+    label: String,
+    tag: String,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+) {
+    Column(
+        modifier = modifier
+            .testTag(tag)
+            .semantics(mergeDescendants = true) {
+                if (description != null) contentDescription = description
+            },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
