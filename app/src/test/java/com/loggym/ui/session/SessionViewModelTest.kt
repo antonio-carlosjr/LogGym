@@ -436,6 +436,27 @@ class SessionViewModelTest {
         assertEquals(listOf(1L, 2L), vm.uiState.value.session!!.exercises.map { it.id })
     }
 
+    @Test fun elapsedSecondsDerivedFromStartedAtAdvancesWithClockWhileActiveAndClampsNegative() = runTest(dispatcher) {
+        val start = clock.instant()
+        repository.draft.value = repository.draft.value!!.copy(startedAt = start.plusSeconds(10))
+        runCurrent()
+        assertEquals(0L, vm.uiState.value.elapsedSeconds)
+
+        repository.draft.value = repository.draft.value!!.copy(startedAt = start.minusSeconds(125))
+        runCurrent()
+        assertEquals(125L, vm.uiState.value.elapsedSeconds)
+
+        vm.setActive(true); runCurrent()
+        clock.now = clock.now.plusSeconds(3)
+        advanceTimeBy(3_000); runCurrent()
+        assertEquals(128L, vm.uiState.value.elapsedSeconds)
+
+        vm.setActive(false); runCurrent()
+        clock.now = clock.now.plusSeconds(10)
+        advanceTimeBy(10_000); runCurrent()
+        assertEquals(128L, vm.uiState.value.elapsedSeconds)
+    }
+
     private class MutableClock(var now: Instant = Instant.parse("2026-10-22T12:00:00Z")) : Clock() {
         override fun instant() = now
         override fun getZone(): ZoneId = ZoneOffset.UTC

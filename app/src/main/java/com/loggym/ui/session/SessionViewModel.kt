@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
+import java.time.Duration
 import javax.inject.Inject
 
 internal class SetInputException(val messageId: Int) : IllegalArgumentException()
@@ -61,6 +62,7 @@ data class SessionUiState(
     val dialog: SessionDialog? = null,
     val clearExerciseId: Long? = null,
     val remainingSeconds: Long? = null,
+    val elapsedSeconds: Long = 0L,
     val exitReady: Boolean = false,
     val autoCompleteEnabled: Boolean = false,
     val preferenceError: Int? = null,
@@ -212,11 +214,13 @@ class SessionViewModel @Inject constructor(
 
     private fun tick() {
         val now = clock.instant()
+        val session = state.value.session
         // Derivado do instante persistido: recomposição/retomada não reexibe aviso antigo.
-        val timer = state.value.session?.restTimer?.takeIf { now.isBefore(it.endsAt.plusSeconds(5)) }
+        val timer = session?.restTimer?.takeIf { now.isBefore(it.endsAt.plusSeconds(5)) }
         val remaining = timer?.remaining(now)
         val seconds = remaining?.let { it.seconds + if (it.nano > 0) 1 else 0 }
-        state.update { it.copy(remainingSeconds = seconds) }
+        val elapsed = session?.let { Duration.between(it.startedAt, now).seconds.coerceAtLeast(0L) } ?: 0L
+        state.update { it.copy(remainingSeconds = seconds, elapsedSeconds = elapsed) }
     }
 
     fun edit(setId: Long, transform: (SetEntry) -> SetEntry) {
