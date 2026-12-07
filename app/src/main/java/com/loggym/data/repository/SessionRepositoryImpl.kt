@@ -20,8 +20,11 @@ import com.loggym.domain.model.Session
 import com.loggym.domain.model.SessionStatus
 import com.loggym.domain.model.SessionSummary
 import com.loggym.domain.model.StartSessionResult
+import com.loggym.domain.repository.DraftTimerStore
+import com.loggym.domain.repository.NoOpDraftTimerStore
 import com.loggym.domain.repository.SessionRepository
 import com.loggym.domain.repository.UserPreferencesRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -36,6 +39,7 @@ class SessionRepositoryImpl @Inject constructor(
     private val clock: Clock,
     private val preferences: UserPreferencesRepository,
     private val coordinator: PersistenceCoordinator = PersistenceCoordinator(),
+    private val draftTimerStore: DraftTimerStore = NoOpDraftTimerStore,
 ) : SessionRepository {
 
     override fun observeDraft(): Flow<Session?> = sessionDao.observeDraft().map { it?.toDomain() }
@@ -199,21 +203,35 @@ class SessionRepositoryImpl @Inject constructor(
     override suspend fun skipRest(sessionId: Long) = coordinator.write { sessionDao.updateRest(sessionId, startedAt = null, endsAt = null)
     }
 
-    override suspend fun finishSession(sessionId: Long): FinishSessionResult = coordinator.write { database.withTransaction {
-        when {
-            sessionDao.countDraft(sessionId) == 0 -> FinishSessionResult.NotADraft
-            sessionDao.countCompletedSets(sessionId) == 0 -> FinishSessionResult.NoCompletedSets
-            else -> {
-                sessionDao.deleteUncompletedSets(sessionId)
-                sessionDao.deleteExercisesWithoutSets(sessionId)
-                sessionDao.markCompleted(sessionId, clock.instant())
-                FinishSessionResult.Finished
+    override suspend fun finishSession(sessionId: Long): FinishSessionResult {
+        val result = coordinator.write {
+            database.withTransaction {
+                when {
+                    sessionDao.countDraft(sessionId) == 0 -> FinishSessionResult.NotADraft
+                    sessionDao.countCompletedSets(sessionId) == 0 -> FinishSessionResult.NoCompletedSets
+                    else -> {
+                        sessionDao.deleteUncompletedSets(sessionId)
+                        sessionDao.deleteExercisesWithoutSets(sessionId)
+                        sessionDao.markCompleted(sessionId, clock.instant())
+                        FinishSessionResult.Finished
+                    }
+                }
             }
         }
-    }
+        if (result == FinishSessionResult.Finished) {
+            runCatching { draftTimerStore.clearForSession(sessionId) }
+                .onFailure { if (it is CancellationException) throw it }
+        }
+        return result
     }
 
-    override suspend fun discardSession(sessionId: Long): Boolean = coordinator.write { sessionDao.deleteDraft(sessionId) > 0
+    override suspend fun discardSession(sessionId: Long): Boolean {
+        val deleted = coordinator.write { sessionDao.deleteDraft(sessionId) > 0 }
+        if (deleted) {
+            runCatching { draftTimerStore.clearForSession(sessionId) }
+                .onFailure { if (it is CancellationException) throw it }
+        }
+        return deleted
     }
 
 }

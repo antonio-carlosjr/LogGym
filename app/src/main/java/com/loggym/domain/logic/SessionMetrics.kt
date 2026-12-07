@@ -61,7 +61,7 @@ object SessionMetrics {
     )
 
     /**
-     * Formata o tempo decorrido desde `startedAt`:
+     * Formata o tempo ativo acumulado da sessão:
      * - `mm:ss` abaixo de 1 hora (ex.: `00:00`, `05:42`, `59:59`);
      * - `H:mm:ss` a partir de 1 hora (ex.: `1:00:00`, `1:12:05`).
      * Valores negativos são limitados a `00:00`.
@@ -79,7 +79,7 @@ object SessionMetrics {
     }
 
     /**
-     * Formata o volume total em pt-BR:
+     * Formata o Volume Load em pt-BR:
      * - `null` → `"—"` (indisponível / sem séries concluídas válidas de carga/repetições)
      * - `0.0` → `"0 kg"`
      * - Positivos → separador de milhar `.` e vírgula decimal sem zeros à direita (ex.: `"1.250 kg"`, `"225,5 kg"`).

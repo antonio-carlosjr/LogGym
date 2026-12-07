@@ -536,7 +536,7 @@ private fun RestCard(seconds: Long, totalSeconds: Long, enabled: Boolean, onSkip
     }
 }
 
-/** Resumo compacto ao final da sessão: tempo decorrido, séries concluídas e volume total (Etapa C). */
+/** Resumo compacto ao final da sessão: tempo ativo decorrido, séries concluídas e Volume Load (Etapa C). */
 @Composable
 private fun SessionSummaryCard(
     elapsedSeconds: Long,
