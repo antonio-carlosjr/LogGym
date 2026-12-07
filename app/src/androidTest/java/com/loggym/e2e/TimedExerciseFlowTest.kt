@@ -1,9 +1,7 @@
 package com.loggym.e2e
 
 import android.content.Context
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
+import com.loggym.TestViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -28,15 +26,7 @@ import java.time.Clock
 
 @RunWith(AndroidJUnit4::class)
 class TimedExerciseFlowTest {
-    private val models = ViewModelStore()
-    private var modelIndex = 0
-    private fun <T : ViewModel> retain(model: T): T {
-        val factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <R : ViewModel> create(modelClass: Class<R>): R = model as R
-        }
-        return ViewModelProvider(models, factory)["model-${modelIndex++}", model.javaClass]
-    }
+    private val models = TestViewModelStore()
     @get:Rule val compose = createComposeRule()
     private lateinit var db: LogGymDatabase
     @After fun close() {
@@ -56,13 +46,13 @@ class TimedExerciseFlowTest {
             plans.setActivePlan(id)
             id to plans.addWorkout(id, "Tempo A")
         }
-        val plansVm = retain(PlansViewModel(plans))
-        val libraryVm = retain(ExerciseLibraryViewModel(exercises, savedState = androidx.lifecycle.SavedStateHandle()))
-        val createVm = retain(ExerciseCreateViewModel(SavedStateHandle(), exercises))
-        val editorVm = retain(PlanEditorViewModel(SavedStateHandle(mapOf("planId" to plan)), plans, exercises))
+        val plansVm = models.retain(PlansViewModel(plans))
+        val libraryVm = models.retain(ExerciseLibraryViewModel(exercises, savedState = androidx.lifecycle.SavedStateHandle()))
+        val createVm = models.retain(ExerciseCreateViewModel(SavedStateHandle(), exercises))
+        val editorVm = models.retain(PlanEditorViewModel(SavedStateHandle(mapOf("planId" to plan)), plans, exercises))
         var sessionVm: SessionViewModel? = null
         var finished = false
-        val historyVm = retain(com.loggym.ui.history.ExerciseHistoryViewModel(sessions))
+        val historyVm = models.retain(com.loggym.ui.history.ExerciseHistoryViewModel(sessions))
         compose.setContent {
             var stage by remember { mutableStateOf(0) }
             MaterialTheme {
@@ -75,7 +65,7 @@ class TimedExerciseFlowTest {
                     )
                     1 -> PlanEditorScreen(onBack = {
                         runBlocking { sessions.startSession(workout) }
-                        sessionVm = retain(SessionViewModel(sessions, clock))
+                        sessionVm = models.retain(SessionViewModel(sessions, clock))
                         stage = 2
                     }, onCreateExercise = { error("Cadastro contextual pertence ao Sprint4FlowTest") }, viewModel = editorVm)
                     4 -> ExerciseCreateScreen(onBack = { stage = 0 }, onSaved = { stage = 0 }, viewModel = createVm)
@@ -85,10 +75,10 @@ class TimedExerciseFlowTest {
         }
         compose.onNodeWithTag("plans-subtab-exercises").performClick()
         compose.waitForIdle()
-        click("Novo exercício")
+        compose.clickNode("Novo exercício")
         compose.onNodeWithText("Nome").performTextInput("Prancha S2")
-        click("Tempo (segundos)")
-        click("Salvar")
+        compose.clickNode("Tempo (segundos)")
+        compose.clickNode("Salvar")
         compose.waitUntil(10_000) { runBlocking { exercises.observeAll().first().isNotEmpty() } }
         assertEquals(TrackingType.TIME, runBlocking { exercises.observeAll().first().single().trackingType })
         compose.onNodeWithTag("plans-subtab-exercises").performClick()
@@ -96,19 +86,19 @@ class TimedExerciseFlowTest {
         compose.onNodeWithText("Prancha S2").assertIsDisplayed()
         compose.onNodeWithTag("plans-subtab-plans").performClick()
         compose.waitForIdle()
-        click("Plano S2")
-        click("Adicionar exercício")
-        click("Prancha S2")
-        click("Usar padrão (3 × 30 s, 1:30)")
-        click("Salvar")
+        compose.clickNode("Plano S2")
+        compose.clickNode("Adicionar exercício")
+        compose.clickNode("Prancha S2")
+        compose.clickNode("Usar padrão (3 × 30 s, 1:30)")
+        compose.clickNode("Salvar")
         compose.waitUntil(10_000) { runBlocking { plans.observePlan(plan).first()!!.workouts.single().exercises.isNotEmpty() } }
         compose.onNodeWithContentDescription("Voltar").performClick()
-        openSet(1, "Prancha S2")
-        typeIn("Duração da série 1, em segundos", "40")
-        click("Concluir série")
+        compose.openSetTile(1, "Prancha S2")
+        compose.typeInField("Duração da série 1, em segundos", "40")
+        compose.clickNode("Concluir série")
         compose.waitUntil(10_000) { runBlocking { sessions.observeDraft().first()?.completedSetCount == 1 } }
-        click("Finalizar")
-        click("Finalizar")
+        compose.clickNode("Finalizar")
+        compose.clickNode("Finalizar")
         compose.waitUntil(10_000) { finished }
         runBlocking {
             val history = sessions.observeHistory().first().single()
@@ -116,27 +106,5 @@ class TimedExerciseFlowTest {
             assertEquals(40, session.exercises.single().sets.single().durationSeconds)
             assertNull(sessions.observeDraft().first())
         }
-    }
-    private fun click(text: String) {
-        val target = (hasText(text) or hasContentDescription(text)) and !hasSetTextAction() and hasClickAction() and isEnabled()
-        compose.waitUntil(10_000) { compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }
-        val node = compose.onAllNodes(target).onFirst()
-        runCatching { node.performScrollTo() }
-        node.assertIsDisplayed().performClick()
-        compose.waitForIdle()
-    }
-    /** S11: a parte inferior do bloco abre a folha de edição da série. */
-    private fun openSet(index: Int, exercise: String) {
-        val label = "Editar série $index de $exercise"
-        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
-        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
-        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
-        compose.waitForIdle()
-    }
-    private fun typeIn(description: String, value: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(description).performTextInput(value)
-        compose.waitForIdle()
     }
 }

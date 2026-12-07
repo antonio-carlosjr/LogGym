@@ -150,14 +150,46 @@ Alternativa B aprovada e implementação autorizada em 27/10/2026: **32 pontos +
 
 [Contrato](decisoes/S8-identidade-a5.md), [implementação/evidências](S8-IMPLEMENTACAO.md) e [homologação humana pendente](HOMOLOGACAO-S8.md). Responsável homologa e faz merge manualmente; sem auto-merge/release.
 
-## Sprint 9 — refinamento de UX e registro rápido no treino
+## Sprint 9 — refinamento de UX e registro rápido no treino (integrada — PR #18)
 
-Solicitada pelo responsável em 10/11/2026; pontuação a definir. Prioridade: registro de carga/repetições em tabela compacta na execução, limpeza de textos redundantes e ajustes pontuais de hierarquia nas demais telas. Sem mudanças de dados, domínio ou protocolos. [Contrato](decisoes/S9-ux.md). Responsável homologa e faz merge manualmente; sem auto-merge/release.
+Solicitada pelo responsável em 10/11/2026; pontuação a definir. Prioridade: registro de carga/repetições em tabela compacta na execução, limpeza de textos redundantes e ajustes pontuais de hierarquia nas demais telas. Sem mudanças de dados, domínio ou protocolos. [Contrato](decisoes/S9-ux.md). Integrada pelo PR #18 (`4112c9d`), sem auto-merge/release.
 
-## Sprint 10 — estatísticas básicas no Histórico
+## Sprint 10 — estatísticas básicas (integrada — PRs #19 e #20)
 
-Planejamento aprovado pelo responsável em 04/12/2026: **16 pontos**, somente nível A (contagens, frequência e duração). Resumo geral fixo e compacto no topo da aba Histórico (total de treinos, últimos 7 e 30 dias em janela móvel, duração média e último treino) e resumo por exercício no painel individual (sessões e última execução). Sem recordes/melhor marca, gráficos, volume ou estatísticas musculares; seção 18 da especificação inalterada. Somente leitura: sem mudanças em Room v3, DataStore, backup v2 ou protocolos. Implementação começa após o merge do PR #18 (S9). [Contrato](decisoes/S10-estatisticas.md). Responsável homologa e faz merge manualmente; sem auto-merge/release.
+Planejamento aprovado pelo responsável em 04/12/2026: **16 pontos**, somente nível A (contagens, frequência e duração). Resumo geral fixo e compacto (`RF-169`: total de treinos, últimos 7 e 30 dias em janela móvel, duração média e último treino — originalmente no topo do Histórico e migrado na Sprint 12 para a aba dedicada `Estatísticas`) e resumo por exercício no painel individual (`RF-170`: sessões e última execução). Sem recordes/melhor marca, gráficos, volume ou estatísticas musculares; seção 18 da especificação inalterada. Somente leitura: sem mudanças em Room v3, DataStore, backup v2 ou protocolos. [Contrato](decisoes/S10-estatisticas.md) e [roteiro](HOMOLOGACAO-S10.md). Integrada pelos PRs #19 (`bc6bedb`) e #20 (`9f28f77`).
 
-## Sprint 11 — execução do treino em blocos de série
+## Sprint 11 — execução do treino em blocos de série (integrada — PRs #21 e #22)
 
-Solicitada pelo responsável em 04/12/2026 a partir de capturas de referência; pontuação a definir. Séries viram blocos tocáveis (um toque conclui a série prevista), edição em folha inferior com atalhos e −/+, descanso em cartão flutuante e Finalizar na barra superior. Sem mudanças de dados, domínio ou protocolos. [Contrato](decisoes/S11-execucao-em-blocos.md). Responsável homologa e faz merge manualmente; sem auto-merge/release.
+Solicitada pelo responsável em 04/12/2026 a partir de capturas de referência. Séries viram blocos tocáveis (`SetTile`, onde um toque conclui a série prevista), edição em folha inferior (`SetEditorSheet`) com atalhos e −/+, descanso em cartão flutuante (`RestCard`), ações de menu/long press, reordenação inicial de exercícios e `Finalizar` na barra superior. Sem mudanças de dados, domínio ou protocolos. [Contrato](decisoes/S11-execucao-em-blocos.md). Integrada pelos PRs #21 (`4f2b45c`) e #22 (`de3244d`).
+
+## Sprint 12 — Etapa A: navegação, sub-abas Planos | Exercícios e aba Estatísticas (integrada — PR #23)
+
+Aprovada e concluída em 06/12/2026, preservando Room v3, DataStore, Backup v2 e contratos anteriores. [Contrato](decisoes/S12-etapa-a-navegacao-estatisticas.md).
+
+- **Feedback da navbar (`RootNavigationBar`):** ripple e estado pressionado confinados à pílula arredondada (`56 × 32 dp`) em Índigo Técnico, mantendo o alvo clicável ≥ 72 dp.
+- **Cinco abas raiz (`TopLevelDestination`):** ordem fixa **Início**, **Planos**, **Estatísticas**, **Histórico**, **Ajustes**, com `clearRootStacks()` atualizado para invalidação de pilhas após restauração.
+- **Consolidação `Planos | Exercícios`:** sub-abas internas em `PlansRoute` com `Scaffold` único, FAB contextual e preservação independente de busca, filtro por grupo e posição de rolagem.
+- **Separação Estatísticas vs. Histórico:** `StatisticsScreen` assume `RF-169` (`HistorySummary`); `HistoryScreen` concentra a linha do tempo cronológica e o acesso ao detalhe somente leitura.
+
+Integrada pelo PR #23 (`1e0fcf6`).
+
+## Sprint 13 — Etapa B: reformulação da tela inicial (integrada — PR #24)
+
+Aprovada e concluída em 06/12/2026, preservando Room v3, DataStore, Backup v2 e contratos anteriores. [Contrato](decisoes/S13-etapa-b-home.md).
+
+- **`WorkoutCard`:** nome da divisão, resumo quantitativo (`exercícios · séries`), lista ordenada de exercícios com prescrição compacta (expansível acima de 5 itens) e botão de edição (lápis) à esquerda da ação principal.
+- **Edição focada (`PlanEditorRoute.focusWorkoutId`):** abrir pelo lápis rola até a divisão correspondente no editor e aplica destaque visual temporário, preservando rascunho e snapshots históricos.
+- **`DraftCard` e `sourceWorkoutId`:** cartão destacado de treino em andamento com progresso geral (pluralizado), barra de progresso, exercícios concluídos destacados semanticamente (`lg_*_success` + ícone check), badge `Em andamento` na divisão correspondente e bloqueio de início simultâneo nas demais divisões (RF-63, RF-64).
+
+Integrada pelo PR #24 (`ed635d9`).
+
+## Sprint 14 — Etapa C: experiência de execução do treino (integrada — PR #25)
+
+Aprovada, homologada individualmente pelo responsável e concluída em 07/12/2026, preservando Room v3, Backup v2 e `PersistenceCoordinator`. [Contrato](decisoes/S14-etapa-c-execucao.md).
+
+- **Reordenação fluida (`SessionExerciseReorder.kt`):** arraste imediato pela alça dedicada (`48 dp`) sem long press, rolagem normal preservada fora da alça, autoscroll contínuo em `Job` único sincronizado com `withFrameNanos`, estabilidade ao cruzar o índice 0, feedback visual/háptico e ações de acessibilidade mantidas.
+- **Cabeçalho simplificado:** exibe apenas o nome da divisão (`workoutName`) e barra de progresso acessível (`R.plurals.session_progress_cd`), mantendo `planName` nos snapshots e histórico.
+- **Resumo da sessão e `Volume Load` (`SessionMetrics.kt`, `SessionSummaryCard`):** último item da lista com tempo total, séries concluídas e `Volume Load` (`Σ carga × repetições` apenas em séries concluídas de `WEIGHT_REPS` com ambos valores preenchidos; distingue `null` → `—` de `0 kg`), sem sobreposição com o `RestCard` flutuante.
+- **Cronômetro de rascunho (`DataStoreDraftTimerStore` / `draft_session_timer`):** DataStore local dedicado que continua contando em segundo plano e com tela bloqueada, pausa e persiste o acumulado apenas ao sair da tela de execução dentro do app, e limpa o registro ao finalizar, descartar ou concluir restauração de backup.
+
+Integrada pelo PR #25 (`8874501`). A Etapa D (notificações/alarme de descanso com app fechado) e a publicação de release permanecem fora do escopo entregue.

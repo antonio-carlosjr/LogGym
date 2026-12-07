@@ -1,8 +1,6 @@
 package com.loggym.ui.session
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
+import com.loggym.TestViewModelStore
 import com.loggym.domain.logic.RestTimer
 import com.loggym.domain.logic.SetValues
 import com.loggym.domain.model.*
@@ -19,7 +17,7 @@ class SessionViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val repository = FakeRepository()
     private val clock = MutableClock()
-    private val store = ViewModelStore()
+    private val store = TestViewModelStore()
     private lateinit var vm: SessionViewModel
     private val persistence = com.loggym.domain.backup.PersistenceCoordinator()
     private val preferences = com.loggym.FakeUserPreferences()
@@ -38,11 +36,7 @@ class SessionViewModelTest {
     }
     private fun recreateModel() {
         store.clear()
-        vm = ViewModelProvider(store, object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                SessionViewModel(repository, clock, persistence, preferenceSource, draftTimerStore) as T
-        })[SessionViewModel::class.java]
+        vm = store.retain(SessionViewModel(repository, clock, persistence, preferenceSource, draftTimerStore))
     }
     @After fun close() { store.clear(); Dispatchers.resetMain() }
 
@@ -530,12 +524,10 @@ class SessionViewModelTest {
         // Morte do processo enquanto ativo (sem onCleared/back): novo ViewModel lê activeSinceMillis intacto
         val survivingStore = draftTimerStore
         clock.now = clock.now.plusSeconds(75) // 75s enquanto processo estava morto
-        val freshStore = ViewModelStore()
-        val restoredVm = ViewModelProvider(freshStore, object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                SessionViewModel(repository, clock, persistence, preferenceSource, survivingStore) as T
-        })[SessionViewModel::class.java]
+        val freshStore = TestViewModelStore()
+        val restoredVm = freshStore.retain(
+            SessionViewModel(repository, clock, persistence, preferenceSource, survivingStore),
+        )
         runCurrent()
         assertEquals(120L, restoredVm.uiState.value.elapsedSeconds)
         assertEquals(initialActiveSince, survivingStore.read()!!.activeSinceMillis)

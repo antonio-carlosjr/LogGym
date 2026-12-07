@@ -44,13 +44,22 @@ Combinações recomendadas: texto branco (`#FFFFFF`) sobre o primary claro `#505
 
 **Importante:** o fundo arredondado dos previews não deve ser embutido no foreground adaptativo. O Android aplica sua própria máscara. A área de segurança foi preservada; não aumente o foreground até encostar nas bordas.
 
-## 4. Extras prontos para Android
+## 4. Recursos Android integrados e referências mantidas
 
-`android/drawable/` contém vetores Android (XML) já convertidos, para reduzir risco de conversão divergente: `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`, `ic_launcher_background.xml` e `ic_loggym_symbol.xml`.
+Os recursos abaixo foram integrados diretamente ao aplicativo em `app/src/main/res/` durante a Sprint 8 e tiveram suas cópias idênticas removidas desta pasta de design para evitar duplicação:
 
-`android/mipmap-anydpi-v26/` contém os arquivos `ic_launcher.xml` e `ic_launcher_round.xml`. `android/values/colors_loggym.xml` contém a paleta nomeada.
+- `app/src/main/res/drawable/ic_launcher_foreground.xml`
+- `app/src/main/res/drawable/ic_launcher_monochrome.xml`
+- `app/src/main/res/values/colors_loggym.xml`
+- `app/src/main/res/mipmap-anydpi/ic_launcher.xml`
+- `app/src/main/res/mipmap-anydpi/ic_launcher_round.xml`
 
-Esses arquivos são **referências prontas para adaptação**. Copie-os para `app/src/main/res` observando os recursos existentes e a configuração atual do manifest. O ícone adaptativo requer API 26+, enquanto a camada monocromática é usada em versões compatíveis, geralmente Android 13+. Para versões antigas, gere também PNGs legacy de ícone (mipmap por densidade) se o projeto precisar deles. Não substitua recursos aleatoriamente sem inspecionar o projeto.
+Permanecem em `android/drawable/` apenas os dois vetores originais de referência cuja versão de produção foi adaptada ao app:
+
+- `android/drawable/ic_loggym_symbol.xml` (dimensão original `240×120 dp`; a versão integrada em `app/src/main/res/drawable/ic_loggym_symbol.xml` usa `40×20 dp`);
+- `android/drawable/ic_launcher_background.xml` (cor literal `#505F8C`; a versão integrada em `app/src/main/res/drawable/ic_launcher_background.xml` referencia `@color/lg_light_primary`).
+
+O ícone adaptativo requer API 26+, enquanto a camada monocromática é usada em versões compatíveis (Android 13+). Os arquivos-fonte em `svg/` e as prévias em `previews/` permanecem preservados integralmente como referência histórica e de design.
 
 ## 5. Diretrizes de uso
 

@@ -75,7 +75,7 @@ internal fun SetTilesRow(exercise: SessionExercise, entries: Map<Long, SetEntry>
         val entry = entries[set.id] ?: SetEntry.from(set)
         val warning = entry.error ?: if (set.isCompleted &&
             SetValues(set.weightKg, set.reps, set.durationSeconds).isIncomplete(exercise.trackingType))
-            R.string.ui_serie_marcada_com_campos_incompletos else null
+            R.string.incomplete_set_warning else null
         if (warning != null) Text(stringResource(R.string.set_warning, position + 1, stringResource(warning)),
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = LogGymSpacing.extraSmall))

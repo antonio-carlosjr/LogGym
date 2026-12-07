@@ -7,18 +7,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import com.loggym.ui.theme.LogGymSpacing
-import com.loggym.ui.components.LoadingState
-import com.loggym.ui.components.EmptyState
-import com.loggym.R
-import com.loggym.domain.model.summary
 import androidx.compose.ui.text.style.TextOverflow
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import androidx.compose.ui.unit.dp
+import com.loggym.R
+import com.loggym.domain.model.ExerciseHistoryStats
+import com.loggym.domain.model.summary
+import com.loggym.ui.components.EmptyState
+import com.loggym.ui.components.LoadingState
+import com.loggym.ui.theme.LogGymSpacing
+import com.loggym.ui.util.formatDay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,8 +40,7 @@ fun ExerciseHistorySheet(name: String, state: ExerciseHistoryUiState, onClose: (
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 item(key = "session-${entry.session.id}") {
-                    Text(DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(ZoneId.systemDefault())
-                        .format(entry.session.startedAt), style = MaterialTheme.typography.titleMedium)
+                    Text(entry.session.startedAt.formatDay(), style = MaterialTheme.typography.titleMedium)
                     val context = listOf(entry.session.planName, entry.session.workoutName)
                         .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" | ")
                     if (context.isNotEmpty()) Text(context, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -66,4 +67,17 @@ fun ExerciseHistorySheet(name: String, state: ExerciseHistoryUiState, onClose: (
             }
         }
     }
+}
+
+/** RF-170: linha de resumo do painel individual; omitida sem série concluída. */
+@Composable
+private fun ExerciseHistoryStatsLine(stats: ExerciseHistoryStats?, modifier: Modifier = Modifier) {
+    val last = stats?.lastStartedAt ?: return
+    if (stats.sessionCount <= 0) return
+    Text(
+        pluralStringResource(R.plurals.exercise_history_stats, stats.sessionCount, stats.sessionCount, last.formatDay()),
+        modifier.testTag("exercise-history-stats"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

@@ -174,7 +174,6 @@
     <string name="ui_voltar_a_home">Voltar à home</string>
     <string name="ui_concluir_serie_1_s_de_2_s">Concluir série %1$d de %2$s</string>
     <string name="ui_repeticoes">Repetições</string>
-    <string name="ui_serie_marcada_com_campos_incompletos">Série marcada com campos incompletos.</string>
     <string name="ui_remover_serie_1_s">Remover série %1$d</string>
     <string name="ui_adicionar_serie">Adicionar série</string>
     <string name="ui_finalizar_treino_2">Finalizar treino?</string>
@@ -282,9 +281,18 @@
     <string name="session_save_retry">Falha ao salvar · Tentar de novo</string>
     <string name="clear_exercise_menu">Limpar exercício</string>
     <string name="discard_session_menu">Descartar treino</string>
-    <string name="home_draft_progress">Iniciado às %1$s · %2$d/%3$d séries</string>
-    <string name="home_draft_progress_yesterday">Iniciado ontem às %1$s · %2$d/%3$d séries</string>
-    <string name="home_draft_progress_date">Iniciado em %1$s às %2$s · %3$d/%4$d séries</string>
+    <plurals name="home_draft_progress">
+        <item quantity="one">Iniciado às %1$s · %2$d/%3$d série</item>
+        <item quantity="other">Iniciado às %1$s · %2$d/%3$d séries</item>
+    </plurals>
+    <plurals name="home_draft_progress_yesterday">
+        <item quantity="one">Iniciado ontem às %1$s · %2$d/%3$d série</item>
+        <item quantity="other">Iniciado ontem às %1$s · %2$d/%3$d séries</item>
+    </plurals>
+    <plurals name="home_draft_progress_date">
+        <item quantity="one">Iniciado em %1$s às %2$s · %3$d/%4$d série</item>
+        <item quantity="other">Iniciado em %1$s às %2$s · %3$d/%4$d séries</item>
+    </plurals>
     <string name="home_edit_workout">Editar treino %1$s</string>
     <string name="home_edit_plan">Editar plano</string>
     <string name="home_in_progress_badge">Em andamento</string>

@@ -1,5 +1,6 @@
 package com.loggym.ui.home
 
+import android.content.res.Resources
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -313,14 +314,12 @@ private fun DraftCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val progressText = when (val start = draft.startedAt.draftStartDisplay(referenceNow)) {
-                    is DraftStartDisplay.Today ->
-                        resources.getString(R.string.home_draft_progress, start.time, done, total)
-                    is DraftStartDisplay.Yesterday ->
-                        resources.getString(R.string.home_draft_progress_yesterday, start.time, done, total)
-                    is DraftStartDisplay.OnDate ->
-                        resources.getString(R.string.home_draft_progress_date, start.date, start.time, done, total)
-                }
+                val progressText = formatDraftProgress(
+                    resources = resources,
+                    start = draft.startedAt.draftStartDisplay(referenceNow),
+                    done = done,
+                    total = total,
+                )
                 Text(
                     text = progressText,
                     style = MaterialTheme.typography.bodyMedium,
@@ -716,5 +715,23 @@ private fun WorkoutExercisePreviewRow(item: WorkoutExercise) {
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
+    }
+}
+
+internal fun formatDraftProgress(
+    resources: Resources,
+    start: DraftStartDisplay,
+    done: Int,
+    total: Int,
+): String {
+    // Em pt-BR o CLDR mapeia 0 para `one`; normalizamos para que apenas `total == 1` use singular.
+    val quantity = if (total == 1) 1 else 2
+    return when (start) {
+        is DraftStartDisplay.Today ->
+            resources.getQuantityString(R.plurals.home_draft_progress, quantity, start.time, done, total)
+        is DraftStartDisplay.Yesterday ->
+            resources.getQuantityString(R.plurals.home_draft_progress_yesterday, quantity, start.time, done, total)
+        is DraftStartDisplay.OnDate ->
+            resources.getQuantityString(R.plurals.home_draft_progress_date, quantity, start.date, start.time, done, total)
     }
 }

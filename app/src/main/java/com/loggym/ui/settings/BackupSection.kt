@@ -22,9 +22,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import com.loggym.R
 import com.loggym.domain.backup.*
+import com.loggym.ui.util.formatSessionDate
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun BackupSection(state: BackupState, enabled: Boolean, export: (BackupMode) -> Unit,
@@ -82,7 +81,7 @@ fun BackupSection(state: BackupState, enabled: Boolean, export: (BackupMode) -> 
             title = { Text(stringResource(R.string.backup_restore_confirm)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(if (summary.mode == BackupMode.FULL) R.string.backup_full else R.string.backup_without_history))
-                Text(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(summary.createdAt)))
+                Text(Instant.ofEpochMilli(summary.createdAt).formatSessionDate())
                 Text(stringResource(R.string.backup_summary, summary.customExercises, summary.plans, summary.workouts, summary.sessions, summary.sets))
                 Text(stringResource(if (summary.hasDraft) R.string.backup_has_draft else R.string.backup_no_draft))
                 Text(stringResource(R.string.backup_replace_warning))

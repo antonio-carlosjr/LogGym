@@ -120,32 +120,9 @@ class Sprint1DefinitionOfDoneTest {
     }
 
     /** Texto visível ou descrição de acessibilidade (ícones e FABs). */
-    private fun matching(text: String) = hasText(text) or hasContentDescription(text)
+    private fun waitFor(text: String) = composeRule.waitForNode(text)
 
-    private fun exists(text: String) = composeRule.onAllNodes(matching(text)).fetchSemanticsNodes().isNotEmpty()
-
-    /** Espera o elemento aparecer, rolando as listas quando ele está fora da área visível. */
-    private fun waitFor(text: String) {
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            exists(text) || run {
-                val scrollables = composeRule.onAllNodes(hasScrollAction())
-                repeat(scrollables.fetchSemanticsNodes().size) { index ->
-                    runCatching { scrollables[index].performScrollToNode(matching(text)) }
-                }
-                exists(text)
-            }
-        }
-    }
-
-    private fun click(text: String) {
-        waitFor(text)
-        val target = matching(text) and hasClickAction() and isEnabled() and !hasSetTextAction()
-        composeRule.waitUntil(15_000) { composeRule.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }
-        val node = composeRule.onAllNodes(target).onFirst()
-        runCatching { node.performScrollTo() }
-        node.assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-    }
+    private fun click(text: String) = composeRule.clickNode(text)
 
     private fun typeInto(text: String) {
         composeRule.waitUntil(timeoutMillis = 15_000) {

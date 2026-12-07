@@ -113,41 +113,9 @@ class Sprint3FlowTest {
         }
     }
 
-    private fun matching(text: String) = hasText(text) or hasContentDescription(text)
-    private fun exists(text: String) = compose.onAllNodes(matching(text)).fetchSemanticsNodes().isNotEmpty()
-    private fun waitFor(text: String) {
-        compose.waitUntil(15_000) {
-            exists(text) || run {
-                val scrollables = compose.onAllNodes(hasScrollAction())
-                repeat(scrollables.fetchSemanticsNodes().size) { index ->
-                    runCatching { scrollables[index].performScrollToNode(matching(text)) }
-                }
-                exists(text)
-            }
-        }
-    }
-    private fun click(text: String) {
-        waitFor(text)
-        val target = matching(text) and !hasSetTextAction() and hasClickAction() and isEnabled()
-        compose.waitUntil(10_000) { compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }
-        val node = compose.onAllNodes(target).onFirst()
-        runCatching { node.performScrollTo() }
-        node.assertIsDisplayed().performClick()
-        compose.waitForIdle()
-    }
+    private fun waitFor(text: String) = compose.waitForNode(text)
+    private fun click(text: String) = compose.clickNode(text)
     private fun type(text: String) { compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text); compose.waitForIdle() }
-    /** S11: a parte inferior do bloco abre a folha de edição da série. */
-    private fun openSet(index: Int, exercise: String) {
-        val label = "Editar série $index de $exercise"
-        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
-        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
-        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
-        compose.waitForIdle()
-    }
-    private fun typeIn(description: String, value: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(description).performTextInput(value)
-        compose.waitForIdle()
-    }
+    private fun openSet(index: Int, exercise: String) = compose.openSetTile(index, exercise)
+    private fun typeIn(description: String, value: String) = compose.typeInField(description, value)
 }

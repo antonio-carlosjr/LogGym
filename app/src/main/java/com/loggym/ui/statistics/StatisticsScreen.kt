@@ -15,7 +15,6 @@ import com.loggym.R
 import com.loggym.ui.components.EmptyState
 import com.loggym.ui.components.LoadError
 import com.loggym.ui.components.LoadingState
-import com.loggym.ui.history.HistorySummary
 import com.loggym.ui.theme.LogGymSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
