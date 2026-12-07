@@ -38,6 +38,9 @@ class LogGymIdentityTest {
             for ((fg,bg) in listOf(c.onPrimary to c.primary,c.onSecondary to c.secondary,c.onPrimaryContainer to c.primaryContainer,
                 c.onSecondaryContainer to c.secondaryContainer,c.onError to c.error,c.onErrorContainer to c.errorContainer,c.inverseOnSurface to c.inverseSurface))
                 assertTrue("Unreadable pair $fg / $bg",contrast(fg,bg) >= 4.5)
+            val success = logGymSuccessColor(context.resources, dark)
+            assertTrue("Success color contrast on primaryContainer", contrast(success, c.primaryContainer) >= 4.5)
+            assertTrue("Success color contrast on surface", contrast(success, c.surface) >= 4.5)
             assertTrue(contrast(c.outlineVariant,c.surface) < 3)
         }
     }

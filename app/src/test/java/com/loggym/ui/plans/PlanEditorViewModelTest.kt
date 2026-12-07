@@ -203,6 +203,17 @@ class PlanEditorViewModelTest {
         assertTrue(awaitPlan { it.workouts.isNotEmpty() }.workouts.single().exercises.isEmpty())
     }
 
+    @Test
+    fun `focusWorkoutId e nulo por padrao e preservado quando informado na rota`() {
+        assertNull(viewModel.focusWorkoutId)
+        val focused = PlanEditorViewModel(
+            SavedStateHandle(mapOf("planId" to planId, "focusWorkoutId" to 42L)),
+            plans,
+            ExerciseRepositoryImpl(database, database.exerciseDao()),
+        )
+        assertEquals(42L, focused.focusWorkoutId)
+    }
+
     private suspend fun workoutWithLibraryLoaded(name: String) = run {
         plans.addWorkout(planId, name)
         viewModel.library.awaitFirst { it.isNotEmpty() }

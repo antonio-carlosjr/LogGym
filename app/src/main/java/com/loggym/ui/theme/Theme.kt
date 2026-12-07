@@ -118,6 +118,16 @@ internal fun logGymColorScheme(resources: Resources, dark: Boolean): ColorScheme
     )
 }
 
+internal fun logGymSuccessColor(resources: Resources, dark: Boolean): Color =
+    Color(resources.getColor(if (dark) R.color.lg_dark_success else R.color.lg_light_success, null))
+
+@Composable
+internal fun logGymSuccessColor(): Color {
+    val resources = LocalResources.current
+    val dark = LocalLogGymDarkTheme.current
+    return remember(resources, dark) { logGymSuccessColor(resources, dark) }
+}
+
 @Composable
 fun LogGymTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val resources = LocalResources.current

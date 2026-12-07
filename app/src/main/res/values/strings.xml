@@ -274,4 +274,26 @@
     <string name="clear_exercise_menu">Limpar exercício</string>
     <string name="discard_session_menu">Descartar treino</string>
     <string name="home_draft_progress">Iniciado às %1$s · %2$d/%3$d séries</string>
+    <string name="home_edit_workout">Editar treino %1$s</string>
+    <string name="home_edit_plan">Editar plano</string>
+    <string name="home_in_progress_badge">Em andamento</string>
+    <string name="home_show_less">Mostrar menos</string>
+    <string name="home_workout_summary">%1$s · %2$s</string>
+    <string name="home_draft_exercise_sets">%1$d/%2$d</string>
+    <plurals name="home_draft_exercise_sets_cd">
+        <item quantity="one">%1$s: %2$d de %3$d série concluída</item>
+        <item quantity="other">%1$s: %2$d de %3$d séries concluídas</item>
+    </plurals>
+    <plurals name="home_draft_exercise_completed_cd">
+        <item quantity="one">%1$s, concluído: %2$d de %3$d série concluída</item>
+        <item quantity="other">%1$s, concluído: %2$d de %3$d séries concluídas</item>
+    </plurals>
+    <plurals name="home_more_exercises">
+        <item quantity="one">Ver mais %1$d exercício</item>
+        <item quantity="other">Ver mais %1$d exercícios</item>
+    </plurals>
+    <plurals name="home_sets_count">
+        <item quantity="one">%1$d série</item>
+        <item quantity="other">%1$d séries</item>
+    </plurals>
 </resources>

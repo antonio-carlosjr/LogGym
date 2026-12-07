@@ -1,63 +1,101 @@
 package com.loggym.ui.home
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-
-import com.loggym.ui.navigation.RootNavigationLock
-
-import com.loggym.ui.components.LoadError
-import com.loggym.R
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.loggym.ui.theme.LogGymSpacing
-import com.loggym.ui.components.LoadingState
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.loggym.R
 import com.loggym.domain.model.Session
+import com.loggym.domain.model.SessionExercise
 import com.loggym.domain.model.Workout
+import com.loggym.domain.model.WorkoutExercise
+import com.loggym.domain.model.summary
+import com.loggym.ui.components.LoadError
+import com.loggym.ui.components.LoadingState
+import com.loggym.ui.components.LogGymCardDefaults
+import com.loggym.ui.components.LogGymHomeTitle
+import com.loggym.ui.navigation.RootNavigationLock
+import com.loggym.ui.theme.LogGymSpacing
+import com.loggym.ui.theme.logGymSuccessColor
 import com.loggym.ui.util.formatTime
+
+private const val WORKOUT_PREVIEW_LIMIT = 5
+private const val DRAFT_PREVIEW_LIMIT = 4
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onOpenSession: () -> Unit,
     onOpenPlans: () -> Unit,
+    onEditWorkout: (planId: Long, workoutId: Long?) -> Unit = { _, _ -> },
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val resources = LocalResources.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var draftToDiscard by remember { mutableStateOf<Long?>(null) }
+    var draftToDiscard by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(state.message) {
         state.message?.let { message ->
@@ -68,7 +106,7 @@ fun HomeScreen(
 
     RootNavigationLock(state.isBusy || draftToDiscard != null)
     Scaffold(
-        topBar = { TopAppBar(title = { com.loggym.ui.components.LogGymHomeTitle() }) },
+        topBar = { TopAppBar(title = { LogGymHomeTitle() }) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         LazyColumn(
@@ -78,11 +116,17 @@ fun HomeScreen(
             contentPadding = PaddingValues(LogGymSpacing.screen),
             verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
         ) {
-            if (state.isLoading) item { com.loggym.ui.components.LoadingState() }
+            if (state.isLoading) item { LoadingState() }
             if (state.failed) item { LoadError(viewModel::retry) }
             state.draft?.let { draft ->
                 item(key = "draft") {
-                    DraftCard(draft = draft, enabled = !state.isBusy, onResume = onOpenSession, onDiscard = { draftToDiscard = draft.id })
+                    DraftCard(
+                        draft = draft,
+                        activePlanName = state.activePlan?.name,
+                        enabled = !state.isBusy,
+                        onResume = onOpenSession,
+                        onDiscard = { draftToDiscard = draft.id },
+                    )
                 }
             }
 
@@ -92,19 +136,46 @@ fun HomeScreen(
             }
             if (plan != null) {
                 item(key = "plan-header") {
-                    Text(plan.name, style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(top = LogGymSpacing.small))
+                    Column(
+                        modifier = Modifier.padding(top = if (state.draft != null) LogGymSpacing.small else 0.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = resources.getString(R.string.ui_plano_ativo),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = plan.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
                 }
-                items(plan.workouts, key = { it.id }) { workout ->
-                    WorkoutCard(
-                        workout = workout,
-                        canStart = state.draft == null && !state.isBusy,
-                        onStart = { viewModel.startWorkout(workout.id, onOpenSession) },
-                    )
+                if (plan.workouts.isEmpty()) {
+                    item(key = "empty-plan") {
+                        EmptyActivePlanWorkoutsCard(
+                            enabled = !state.isBusy,
+                            onEditPlan = { onEditWorkout(plan.id, null) },
+                        )
+                    }
+                } else {
+                    items(plan.workouts, key = { it.id }) { workout ->
+                        val isCurrentDraft = state.draft?.sourceWorkoutId == workout.id
+                        WorkoutCard(
+                            workout = workout,
+                            isCurrentDraft = isCurrentDraft,
+                            canStart = state.draft == null && !state.isBusy,
+                            canResume = isCurrentDraft && !state.isBusy,
+                            canEdit = !state.isBusy,
+                            onStart = { viewModel.startWorkout(workout.id, onOpenSession) },
+                            onResume = onOpenSession,
+                            onEdit = { onEditWorkout(plan.id, workout.id) },
+                        )
+                    }
                 }
             }
-
-
         }
     }
 
@@ -127,34 +198,249 @@ fun HomeScreen(
     }
 }
 
-/** RF-101 a RF-103: avisa sobre a sessão em andamento e permite retomar ou descartar. */
+/** RF-101 a RF-103: destaca a sessão em andamento com resumo, progresso e ações de retomar/descartar. */
 @Composable
-private fun DraftCard(draft: Session, enabled: Boolean, onResume: () -> Unit, onDiscard: () -> Unit) {
+private fun DraftCard(
+    draft: Session,
+    activePlanName: String?,
+    enabled: Boolean,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit,
+) {
     val resources = LocalResources.current
     val done = draft.completedSetCount
     val total = done + draft.pendingSetCount
+    val sortedExercises = remember(draft.exercises) { draft.exercises.sortedBy { it.position } }
+    var expanded by rememberSaveable(draft.id) { mutableStateOf(false) }
+    val hiddenCount = (sortedExercises.size - DRAFT_PREVIEW_LIMIT).coerceAtLeast(0)
+    val visibleExercises = if (expanded || hiddenCount == 0) sortedExercises else sortedExercises.take(DRAFT_PREVIEW_LIMIT)
+
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
-        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home-draft-card"),
     ) {
-        Column(Modifier.padding(LogGymSpacing.screen), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
-            Text(resources.getString(R.string.ui_treino_em_andamento), style = MaterialTheme.typography.labelLarge)
-            Text(draft.workoutName, style = MaterialTheme.typography.titleLarge)
-            Text(resources.getString(R.string.home_draft_progress, draft.startedAt.formatTime(), done, total),
-                style = MaterialTheme.typography.bodyMedium)
-            if (total > 0) LinearProgressIndicator(progress = { done.toFloat() / total },
-                modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
-            Row(horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onResume, enabled = enabled, modifier = Modifier.weight(1f)) { Text(resources.getString(R.string.ui_retomar)) }
-                TextButton(onClick = onDiscard, enabled = enabled,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-                    Text(resources.getString(R.string.ui_descartar))
+        Column(
+            modifier = Modifier.padding(LogGymSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+        ) {
+            Text(
+                text = resources.getString(R.string.ui_treino_em_andamento),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = draft.workoutName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (draft.planName.isNotBlank() && draft.planName != activePlanName) {
+                    Text(
+                        text = draft.planName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    )
+                }
+            }
+
+            if (visibleExercises.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(LogGymSpacing.extraSmall)) {
+                    visibleExercises.forEachIndexed { index, exercise ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            )
+                        }
+                        DraftExerciseSummaryRow(exercise = exercise)
+                    }
+                    if (hiddenCount > 0) {
+                        TextButton(
+                            onClick = { expanded = !expanded },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                            contentPadding = PaddingValues(horizontal = LogGymSpacing.small, vertical = 0.dp),
+                            modifier = Modifier
+                                .heightIn(min = LogGymSpacing.touchTarget)
+                                .testTag("home-draft-toggle"),
+                        ) {
+                            Text(
+                                text = if (expanded) {
+                                    resources.getString(R.string.home_show_less)
+                                } else {
+                                    resources.getQuantityString(R.plurals.home_more_exercises, hiddenCount, hiddenCount)
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Spacer(Modifier.width(LogGymSpacing.extraSmall))
+                            Icon(
+                                imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = resources.getString(R.string.home_draft_progress, draft.startedAt.formatTime(), done, total),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (total > 0) {
+                    LinearProgressIndicator(
+                        progress = { done.toFloat() / total },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
+                        trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                        drawStopIndicator = {},
+                    )
+                }
+            }
+
+            val fontScale = LocalDensity.current.fontScale
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = LogGymSpacing.extraSmall)) {
+                val stackActions = maxWidth < 260.dp * fontScale
+                if (stackActions) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+                    ) {
+                        Button(
+                            onClick = onResume,
+                            enabled = enabled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = LogGymSpacing.touchTarget)
+                                .testTag("home-draft-resume"),
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(resources.getString(R.string.ui_retomar))
+                        }
+                        TextButton(
+                            onClick = onDiscard,
+                            enabled = enabled,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = LogGymSpacing.touchTarget)
+                                .testTag("home-draft-discard"),
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(resources.getString(R.string.ui_descartar))
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = onDiscard,
+                            enabled = enabled,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = LogGymSpacing.touchTarget)
+                                .testTag("home-draft-discard"),
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(LogGymSpacing.extraSmall))
+                            Text(resources.getString(R.string.ui_descartar), maxLines = 1)
+                        }
+                        Button(
+                            onClick = onResume,
+                            enabled = enabled,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = LogGymSpacing.touchTarget)
+                                .testTag("home-draft-resume"),
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(resources.getString(R.string.ui_retomar), maxLines = 1)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DraftExerciseSummaryRow(exercise: SessionExercise) {
+    val resources = LocalResources.current
+    val done = exercise.completedSetCount
+    val total = exercise.sets.size
+    val isCompleted = exercise.isCompleted
+    val successColor = logGymSuccessColor()
+    val cd = if (isCompleted) {
+        resources.getQuantityString(R.plurals.home_draft_exercise_completed_cd, total, exercise.name, done, total)
+    } else {
+        resources.getQuantityString(R.plurals.home_draft_exercise_sets_cd, total, exercise.name, done, total)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("home-draft-exercise-${exercise.id}")
+            .semantics(mergeDescendants = true) { contentDescription = cd },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isCompleted) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = successColor,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .testTag("home-draft-exercise-check-${exercise.id}"),
+                )
+            }
+            Text(
+                text = exercise.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isCompleted) FontWeight.Medium else FontWeight.Normal,
+                color = if (isCompleted) successColor else MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = resources.getString(R.string.home_draft_exercise_sets, done, total),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (isCompleted) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (isCompleted) {
+                successColor
+            } else {
+                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+            },
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -162,7 +448,11 @@ private fun DraftCard(draft: Session, enabled: Boolean, onResume: () -> Unit, on
 @Composable
 private fun NoActivePlanCard(onOpenPlans: () -> Unit) {
     val resources = LocalResources.current
-    Card(modifier = Modifier.fillMaxWidth(), colors = com.loggym.ui.components.LogGymCardDefaults.colors()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = LogGymCardDefaults.colors(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Column(Modifier.padding(LogGymSpacing.screen), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
             Text(resources.getString(R.string.ui_nenhum_plano_ativo), style = MaterialTheme.typography.titleMedium)
             Text(resources.getString(R.string.ui_selecione_ou_crie_um_plano_para_comecar_a_treinar))
@@ -172,26 +462,230 @@ private fun NoActivePlanCard(onOpenPlans: () -> Unit) {
 }
 
 @Composable
-private fun WorkoutCard(workout: Workout, canStart: Boolean, onStart: () -> Unit) {
+private fun EmptyActivePlanWorkoutsCard(enabled: Boolean, onEditPlan: () -> Unit) {
     val resources = LocalResources.current
-    Card(modifier = Modifier.fillMaxWidth(), colors = com.loggym.ui.components.LogGymCardDefaults.colors()) {
-        Row(
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = LogGymCardDefaults.colors(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(LogGymSpacing.screen), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
+            Text(
+                text = resources.getString(R.string.ui_este_plano_ainda_nao_tem_divisoes_adicione_a_primeira_como_push_ou_treino_a),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(onClick = onEditPlan, enabled = enabled) {
+                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(LogGymSpacing.small))
+                Text(resources.getString(R.string.home_edit_plan))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutCard(
+    workout: Workout,
+    isCurrentDraft: Boolean,
+    canStart: Boolean,
+    canResume: Boolean,
+    canEdit: Boolean,
+    onStart: () -> Unit,
+    onResume: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    val resources = LocalResources.current
+    val sortedExercises = remember(workout.exercises) { workout.exercises.sortedBy { it.position } }
+    val totalSets = remember(sortedExercises) { sortedExercises.sumOf { it.target.targetSets } }
+    var expanded by rememberSaveable(workout.id) { mutableStateOf(false) }
+    val hiddenCount = (sortedExercises.size - WORKOUT_PREVIEW_LIMIT).coerceAtLeast(0)
+    val visibleExercises = if (expanded || hiddenCount == 0) sortedExercises else sortedExercises.take(WORKOUT_PREVIEW_LIMIT)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home-workout-${workout.id}"),
+        colors = LogGymCardDefaults.colors(),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isCurrentDraft) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(LogGymSpacing.screen),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
+            verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(workout.name, style = MaterialTheme.typography.titleMedium)
-                val names = workout.exercises.sortedBy { it.position }.joinToString(" · ") { it.exercise.name }
-                Text(names.ifEmpty { resources.getQuantityString(R.plurals.exercise_count, 0, 0) },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = workout.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (sortedExercises.isNotEmpty()) {
+                        val exercisesLabel = resources.getQuantityString(
+                            R.plurals.exercise_count,
+                            sortedExercises.size,
+                            sortedExercises.size,
+                        )
+                        val setsLabel = resources.getQuantityString(
+                            R.plurals.home_sets_count,
+                            totalSets,
+                            totalSets,
+                        )
+                        Text(
+                            text = resources.getString(R.string.home_workout_summary, exercisesLabel, setsLabel),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (isCurrentDraft) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = CircleShape,
+                    ) {
+                        Text(
+                            text = resources.getString(R.string.home_in_progress_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
-            Button(onClick = onStart, enabled = canStart && workout.exercises.isNotEmpty()) {
-                Text(resources.getString(R.string.ui_iniciar))
+
+            if (sortedExercises.isEmpty()) {
+                Text(
+                    text = resources.getQuantityString(R.plurals.exercise_count, 0, 0),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column {
+                    visibleExercises.forEachIndexed { index, item ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            )
+                        }
+                        WorkoutExercisePreviewRow(item = item)
+                    }
+                    if (hiddenCount > 0) {
+                        TextButton(
+                            onClick = { expanded = !expanded },
+                            contentPadding = PaddingValues(horizontal = LogGymSpacing.small, vertical = 0.dp),
+                            modifier = Modifier
+                                .heightIn(min = LogGymSpacing.touchTarget)
+                                .testTag("home-workout-toggle-${workout.id}"),
+                        ) {
+                            Text(
+                                text = if (expanded) {
+                                    resources.getString(R.string.home_show_less)
+                                } else {
+                                    resources.getQuantityString(R.plurals.home_more_exercises, hiddenCount, hiddenCount)
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Spacer(Modifier.width(LogGymSpacing.extraSmall))
+                            Icon(
+                                imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedIconButton(
+                    onClick = onEdit,
+                    enabled = canEdit,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .sizeIn(minWidth = LogGymSpacing.touchTarget, minHeight = LogGymSpacing.touchTarget)
+                        .testTag("home-workout-edit-${workout.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = resources.getString(R.string.home_edit_workout, workout.name),
+                    )
+                }
+                Button(
+                    onClick = if (isCurrentDraft) onResume else onStart,
+                    enabled = if (isCurrentDraft) canResume else (canStart && sortedExercises.isNotEmpty()),
+                    modifier = Modifier
+                        .heightIn(min = LogGymSpacing.touchTarget)
+                        .testTag("home-workout-action-${workout.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = resources.getString(if (isCurrentDraft) R.string.ui_retomar else R.string.ui_iniciar),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutExercisePreviewRow(item: WorkoutExercise) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+    ) {
+        Text(
+            text = item.exercise.name,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = RoundedCornerShape(8.dp),
+        ) {
+            Text(
+                text = item.target.summary(),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
     }
 }

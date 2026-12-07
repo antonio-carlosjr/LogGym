@@ -75,8 +75,9 @@ class PlanEditorViewModel @Inject constructor(
     fun dismissError() = operations.dismissError()
 
 
-    /** Argumento da rota tipada `PlanEditorRoute(planId)`. */
+    /** Argumentos da rota tipada `PlanEditorRoute(planId, focusWorkoutId)`. */
     private val planId: Long = checkNotNull(savedStateHandle["planId"])
+    val focusWorkoutId: Long? = savedStateHandle["focusWorkoutId"]
 
     private val refresh = MutableStateFlow(0)
     private val libraryFailure = MutableStateFlow(false)

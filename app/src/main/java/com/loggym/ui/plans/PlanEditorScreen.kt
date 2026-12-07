@@ -7,6 +7,9 @@ import com.loggym.ui.components.LoadError
 import com.loggym.ui.components.OperationError
 import com.loggym.R
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -53,12 +57,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import com.loggym.ui.theme.LogGymSpacing
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,6 +85,7 @@ import com.loggym.ui.util.restLabel
 fun PlanEditorScreen(
     onBack: () -> Unit,
     onCreateExercise: () -> Unit,
+    focusWorkoutId: Long? = null,
     viewModel: PlanEditorViewModel = hiltViewModel(),
 ) {
     val resources = LocalResources.current
@@ -85,6 +94,7 @@ fun PlanEditorScreen(
     val dialog by viewModel.dialog.collectAsStateWithLifecycle()
     val libraryFailed by viewModel.libraryFailed.collectAsStateWithLifecycle()
     val library by viewModel.library.collectAsStateWithLifecycle()
+    val effectiveFocusWorkoutId = focusWorkoutId ?: viewModel.focusWorkoutId
 
     LaunchedEffect(state) {
         if (state == PlanEditorUiState.NotFound) onBack()
@@ -118,7 +128,12 @@ fun PlanEditorScreen(
         }
         Column(Modifier.padding(padding)) {
             if (operationFailed) OperationError(viewModel::dismissError)
-            PlanContent(plan = plan, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+            PlanContent(
+                plan = plan,
+                focusWorkoutId = effectiveFocusWorkoutId,
+                viewModel = viewModel,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 
@@ -176,9 +191,38 @@ fun PlanEditorScreen(
 }
 
 @Composable
-private fun PlanContent(plan: Plan, viewModel: PlanEditorViewModel, modifier: Modifier) {
+private fun PlanContent(
+    plan: Plan,
+    focusWorkoutId: Long?,
+    viewModel: PlanEditorViewModel,
+    modifier: Modifier,
+) {
     val resources = LocalResources.current
+    val listState = rememberLazyListState()
+    var focusHandled by rememberSaveable(focusWorkoutId) { mutableStateOf(false) }
+    var highlightedWorkoutId by rememberSaveable(focusWorkoutId) { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(focusWorkoutId, plan.workouts) {
+        if (focusWorkoutId != null && !focusHandled) {
+            val workoutIndex = plan.workouts.indexOfFirst { it.id == focusWorkoutId }
+            if (workoutIndex >= 0) {
+                focusHandled = true
+                highlightedWorkoutId = focusWorkoutId
+                // Item 0 é o status do plano; as divisões começam no índice 1.
+                listState.animateScrollToItem(index = workoutIndex + 1)
+            }
+        }
+    }
+
+    LaunchedEffect(highlightedWorkoutId) {
+        if (highlightedWorkoutId != null) {
+            delay(2_800.milliseconds)
+            highlightedWorkoutId = null
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(LogGymSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
@@ -203,6 +247,7 @@ private fun PlanContent(plan: Plan, viewModel: PlanEditorViewModel, modifier: Mo
                 workout = workout,
                 isFirst = workout.id == plan.workouts.first().id,
                 isLast = workout.id == plan.workouts.last().id,
+                highlighted = workout.id == highlightedWorkoutId,
                 viewModel = viewModel,
             )
         }
@@ -216,9 +261,33 @@ private fun PlanContent(plan: Plan, viewModel: PlanEditorViewModel, modifier: Mo
 }
 
 @Composable
-private fun WorkoutCard(workout: Workout, isFirst: Boolean, isLast: Boolean, viewModel: PlanEditorViewModel) {
+private fun WorkoutCard(
+    workout: Workout,
+    isFirst: Boolean,
+    isLast: Boolean,
+    highlighted: Boolean,
+    viewModel: PlanEditorViewModel,
+) {
     val resources = LocalResources.current
-    Card(modifier = Modifier.fillMaxWidth(), colors = com.loggym.ui.components.LogGymCardDefaults.colors()) {
+    val targetBorder = if (highlighted) MaterialTheme.colorScheme.primary else Color.Transparent
+    val borderColor by animateColorAsState(targetBorder, tween(350), label = "workoutFocusBorder")
+    val targetContainer = if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+        else MaterialTheme.colorScheme.surface
+    val containerColor by animateColorAsState(targetContainer, tween(350), label = "workoutFocusContainer")
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("plan-editor-workout-${workout.id}"),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = if (borderColor.alpha > 0f) BorderStroke(2.dp, borderColor) else null,
+    ) {
+        Column(
+            modifier = if (highlighted) Modifier.testTag("plan-editor-workout-highlighted-${workout.id}") else Modifier,
+        ) {
         com.loggym.ui.components.AdaptiveActionHeader(workout.name, 192.dp,
             Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
             IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.moveWorkout(workout, -1) }, enabled = !isFirst) {
@@ -252,6 +321,7 @@ private fun WorkoutCard(workout: Workout, isFirst: Boolean, isLast: Boolean, vie
         ) {
             Icon(Icons.Filled.Add, contentDescription = null)
             Text(resources.getString(R.string.ui_adicionar_exercicio), modifier = Modifier.padding(start = 8.dp))
+        }
         }
     }
 }

@@ -26,6 +26,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.loggym.ui.exercises.ExerciseCreateScreen
 import com.loggym.ui.plans.PlanEditorViewModel
 import com.loggym.ui.history.HistoryDetailScreen
@@ -111,6 +112,11 @@ fun LogGymNavHost(
                         navController.selectRoot(TopLevelDestination.PLANS)
                     }
                 },
+                onEditWorkout = { planId, workoutId ->
+                    if (!locked && navController.currentBackStackEntry == entry && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                        navController.navigate(PlanEditorRoute(planId = planId, focusWorkoutId = workoutId))
+                    }
+                },
             )
         } }
         composable<PlansRoute> { entry -> RootEntry(entry, locks) {
@@ -130,6 +136,7 @@ fun LogGymNavHost(
             StatisticsScreen(onBack = { select(TopLevelDestination.HOME) }, showBack = false)
         } }
         composable<PlanEditorRoute> { entry ->
+            val route = entry.toRoute<PlanEditorRoute>()
             val viewModel = hiltViewModel<PlanEditorViewModel>(entry)
             val lifecycle by entry.lifecycle.currentStateFlow.collectAsState()
             val created by entry.savedStateHandle.getStateFlow<Long?>("createdExerciseId", null).collectAsState()
@@ -139,12 +146,17 @@ fun LogGymNavHost(
                     entry.savedStateHandle["createdExerciseId"] = null
                 }
             }
-            PlanEditorScreen(onBack = navigateBack, viewModel = viewModel, onCreateExercise = {
-                if (navController.currentBackStackEntry == entry && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                    viewModel.suspendPicker()
-                    navController.navigate(ExerciseCreateRoute)
-                }
-            })
+            PlanEditorScreen(
+                onBack = navigateBack,
+                focusWorkoutId = route.focusWorkoutId,
+                viewModel = viewModel,
+                onCreateExercise = {
+                    if (navController.currentBackStackEntry == entry && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                        viewModel.suspendPicker()
+                        navController.navigate(ExerciseCreateRoute)
+                    }
+                },
+            )
         }
         composable<ExerciseCreateRoute> { entry ->
             ExerciseCreateScreen(onBack = navigateBack, onSaved = { id ->
