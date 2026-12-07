@@ -323,10 +323,10 @@ internal class SessionExerciseReorderState(
 
     companion object {
         private const val EXERCISE_KEY_PREFIX = "exercise-"
-        private const val EDGE_ZONE_DP = 96f
-        private const val EDGE_ZONE_VIEWPORT_FRACTION = 0.24f
+        private const val EDGE_ZONE_DP = 80f
+        private const val EDGE_ZONE_VIEWPORT_FRACTION = 0.20f
         private const val HANDLE_CENTER_OFFSET_DP = 36f
-        private const val BOTTOM_PROBE_EXTRA_DP = 80f
+        private const val BOTTOM_PROBE_EXTRA_DP = 24f
         private const val MIN_AUTOSCROLL_DP_PER_SEC = 220f
         private const val MAX_AUTOSCROLL_DP_PER_SEC = 1050f
         private const val SWAP_HYSTERESIS_DP = 8f

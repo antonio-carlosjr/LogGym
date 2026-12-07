@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -35,7 +36,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Assume
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -188,9 +188,12 @@ class Sprint14ExecutionExperienceTest {
         compose.waitForIdle()
 
         // Arraste IMEDIATO pela alça SEM esperar longPressTimeoutMillis!
-        val header1Top = compose.onNodeWithTag("exercise-header-${ids[0]}").fetchSemanticsNode().boundsInRoot.top
-        val header2Bottom = compose.onNodeWithTag("exercise-header-${ids[1]}").fetchSemanticsNode().boundsInRoot.bottom
-        val distanceY = (header2Bottom - header1Top) + 140f
+        // Inclui os 24 dp de padding vertical do item + 8 dp de histerese + 20 dp de margem,
+        // garantindo exatamente 1 troca em qualquer densidade/altura de tela sem acionar autoscroll.
+        val ex2Top = compose.onNodeWithTag("exercise-header-${ids[1]}").fetchSemanticsNode().boundsInRoot.top
+        val ex2Height = compose.onAllNodesWithTag("exercise-footer-${ids[1]}").fetchSemanticsNodes()
+            .firstOrNull()?.let { it.boundsInRoot.bottom - ex2Top } ?: ex1HeightAtZero
+        val distanceY = (ex1HeightAtZero + ex2Height) / 2f + with(compose.density) { 52.dp.toPx() }
 
         compose.onNodeWithTag("exercise-drag-${ids[0]}").performTouchInput {
             down(center)
@@ -402,10 +405,7 @@ class Sprint14ExecutionExperienceTest {
 
     @Test
     fun captureEtapaCVisualEvidence() {
-        Assume.assumeTrue(
-            "Captura visual opt-in (-e sessionEvidence true)",
-            InstrumentationRegistry.getArguments().getString("sessionEvidence") == "true",
-        )
+        if (InstrumentationRegistry.getArguments().getString("sessionEvidence") != "true") return
         val ids = createWorkoutAndStart(
             planName = "Upper / Lower A5",
             workoutName = "Upper A · Força",

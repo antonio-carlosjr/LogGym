@@ -183,10 +183,15 @@ class Sprint11ExecutionRefinementsTest {
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
 
-        // Arrasta o 1º exercício (Supino reto) para baixo além do 2º (Remada curvada)
+        // Arrasta o 1º exercício (Supino reto) para baixo além do 2º (Remada curvada),
+        // considerando padding vertical (24 dp) + histerese (8 dp) + margem (20 dp) independente de densidade.
         val header1TopBefore = compose.onNodeWithTag("exercise-header-$ex1Id").fetchSemanticsNode().boundsInRoot.top
-        val header2BottomBefore = compose.onNodeWithTag("exercise-header-$ex2Id").fetchSemanticsNode().boundsInRoot.bottom
-        val distanceY = (header2BottomBefore - header1TopBefore) + 120f
+        val footer1BottomBefore = compose.onNodeWithTag("exercise-footer-$ex1Id").fetchSemanticsNode().boundsInRoot.bottom
+        val ex1Height = footer1BottomBefore - header1TopBefore
+        val header2TopBefore = compose.onNodeWithTag("exercise-header-$ex2Id").fetchSemanticsNode().boundsInRoot.top
+        val ex2Height = compose.onAllNodesWithTag("exercise-footer-$ex2Id").fetchSemanticsNodes()
+            .firstOrNull()?.let { it.boundsInRoot.bottom - header2TopBefore } ?: ex1Height
+        val distanceY = (ex1Height + ex2Height) / 2f + with(compose.density) { 52.dp.toPx() }
 
         compose.onNodeWithTag("exercise-drag-$ex1Id").performTouchInput {
             down(center)
