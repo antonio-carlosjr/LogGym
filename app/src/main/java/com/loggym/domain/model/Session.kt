@@ -21,7 +21,7 @@ data class Session(
     /** Referência fraca à divisão de origem (sem FK); usada na Home para indicar o treino em andamento. */
     val sourceWorkoutId: Long? = null,
 ) {
-    val completedSetCount: Int get() = exercises.sumOf { exercise -> exercise.sets.count { it.isCompleted } }
+    val completedSetCount: Int get() = exercises.sumOf { it.completedSetCount }
     val pendingSetCount: Int get() = exercises.sumOf { exercise -> exercise.sets.count { !it.isCompleted } }
 }
 
@@ -36,7 +36,10 @@ data class SessionExercise(
     val target: ExerciseTarget,
     val sets: List<SessionSet>,
     val trackingType: TrackingType = target.trackingType,
-)
+) {
+    val completedSetCount: Int get() = sets.count { it.isCompleted }
+    val isCompleted: Boolean get() = sets.isNotEmpty() && sets.all { it.isCompleted }
+}
 
 data class SessionSet(
     val id: Long,

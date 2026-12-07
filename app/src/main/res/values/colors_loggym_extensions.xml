@@ -31,5 +31,7 @@
     <color name="lg_dark_on_error">#690005</color>
     <color name="lg_dark_error_container">#93000A</color>
     <color name="lg_dark_on_error_container">#FFDAD6</color>
+    <color name="lg_light_success">#1E6B45</color>
+    <color name="lg_dark_success">#7DD3A8</color>
     <color name="lg_scrim">#000000</color>
 </resources>

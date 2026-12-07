@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -77,6 +78,7 @@ import com.loggym.ui.components.LogGymCardDefaults
 import com.loggym.ui.components.LogGymHomeTitle
 import com.loggym.ui.navigation.RootNavigationLock
 import com.loggym.ui.theme.LogGymSpacing
+import com.loggym.ui.theme.logGymSuccessColor
 import com.loggym.ui.util.formatTime
 
 private const val WORKOUT_PREVIEW_LIMIT = 5
@@ -385,28 +387,57 @@ private fun DraftCard(
 @Composable
 private fun DraftExerciseSummaryRow(exercise: SessionExercise) {
     val resources = LocalResources.current
-    val done = exercise.sets.count { it.isCompleted }
+    val done = exercise.completedSetCount
     val total = exercise.sets.size
-    val cd = resources.getQuantityString(R.plurals.home_draft_exercise_sets_cd, total, exercise.name, done, total)
+    val isCompleted = exercise.isCompleted
+    val successColor = logGymSuccessColor()
+    val cd = if (isCompleted) {
+        resources.getQuantityString(R.plurals.home_draft_exercise_completed_cd, total, exercise.name, done, total)
+    } else {
+        resources.getQuantityString(R.plurals.home_draft_exercise_sets_cd, total, exercise.name, done, total)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            .testTag("home-draft-exercise-${exercise.id}")
             .semantics(mergeDescendants = true) { contentDescription = cd },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
     ) {
-        Text(
-            text = exercise.name,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.weight(1f),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isCompleted) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = successColor,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .testTag("home-draft-exercise-check-${exercise.id}"),
+                )
+            }
+            Text(
+                text = exercise.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isCompleted) FontWeight.Medium else FontWeight.Normal,
+                color = if (isCompleted) successColor else MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             text = resources.getString(R.string.home_draft_exercise_sets, done, total),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+            fontWeight = if (isCompleted) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (isCompleted) {
+                successColor
+            } else {
+                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+            },
             maxLines = 1,
             softWrap = false,
         )

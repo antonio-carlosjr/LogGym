@@ -16,6 +16,7 @@ Registro: 06/12/2026. Escopo aprovado pelo responsável como Etapa B da evoluç�
 3. **Treino em andamento (`DraftCard`) e `sourceWorkoutId`:**
    - `Session` passa a expor `sourceWorkoutId: Long? = null` mapeado diretamente da coluna `source_workout_id` já existente em `SessionEntity`, sem alteração de esquema Room nem migração.
    - `DraftCard` exibe seção destacada com nome da divisão em andamento, lista resumida (e expansível acima de 4 itens) dos exercícios com progresso por exercício, progresso geral (`concluídas/total`), barra de progresso, ação de descarte com confirmação explícita (RF-104) e botão principal `Retomar`.
+   - No `DraftCard`, exercícios em que todas as séries da sessão estejam concluídas (`SessionExercise.isCompleted`, aplicável a repetições/carga e tempo) recebem destaque discreto com ícone de check e cor semântica de sucesso (`lg_light_success` / `lg_dark_success`, contraste >= 4,5:1 sobre `primaryContainer` e `surface`), enquanto exercícios não iniciados ou parciais permanecem visualmente neutros.
    - Na lista do plano ativo, a divisão correspondente ao rascunho (`sourceWorkoutId == workout.id`) recebe indicação visual `Em andamento` e ação `Retomar`; as demais divisões mantêm `Iniciar` desabilitado enquanto existir rascunho ativo (RF-63, RF-64).
 
 ## Limites preservados

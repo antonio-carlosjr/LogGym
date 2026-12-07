@@ -243,6 +243,87 @@ class Sprint13HomeRedesignTest {
     }
 
     @Test
+    fun draftCardHighlightsOnlyFullyCompletedExercisesIncludingTimedAndUpdatesLive() {
+        val draft = runBlocking {
+            val planId = plans.createPlan("Status Exercicios B")
+            plans.setActivePlan(planId)
+            val workoutId = plans.addWorkout(planId, "Treino Misto")
+            val exDoneId = (exercises.createCustom(ExerciseDraft("Supino Concluido B")) as SaveExerciseResult.Saved).exerciseId
+            val exPartialId = (exercises.createCustom(ExerciseDraft("Remada Parcial B")) as SaveExerciseResult.Saved).exerciseId
+            val exNotStartedId = (exercises.createCustom(ExerciseDraft("Rosca Nao Iniciada B")) as SaveExerciseResult.Saved).exerciseId
+            val exTimedId = (exercises.createCustom(ExerciseDraft("Prancha Tempo B", trackingType = TrackingType.TIME)) as SaveExerciseResult.Saved).exerciseId
+
+            plans.addExerciseToWorkout(workoutId, exDoneId, ExerciseTarget.Repetitions(2, 8, 12, Duration.ofSeconds(90)))
+            plans.addExerciseToWorkout(workoutId, exPartialId, ExerciseTarget.Repetitions(2, 8, 12, Duration.ofSeconds(90)))
+            plans.addExerciseToWorkout(workoutId, exNotStartedId, ExerciseTarget.Repetitions(2, 10, 12, Duration.ofSeconds(60)))
+            plans.addExerciseToWorkout(workoutId, exTimedId, ExerciseTarget.Timed(2, 45, Duration.ofSeconds(45)))
+
+            sessions.startSession(workoutId)
+            val initial = sessions.observeDraft().first()!!
+            // Supino: 2/2 (concluído); Remada: 1/2 (parcial); Rosca: 0/2 (não iniciado); Prancha: 0/2 (tempo não iniciado).
+            sessions.saveSetAndSetCompleted(initial.exercises[0].sets[0].id, SetValues(60.0, 10), true)
+            sessions.saveSetAndSetCompleted(initial.exercises[0].sets[1].id, SetValues(60.0, 10), true)
+            sessions.saveSetAndSetCompleted(initial.exercises[1].sets[0].id, SetValues(45.0, 10), true)
+            sessions.observeDraft().first()!!
+        }
+
+        val doneEx = draft.exercises[0]
+        val partialEx = draft.exercises[1]
+        val notStartedEx = draft.exercises[2]
+        val timedEx = draft.exercises[3]
+
+        click("Pular por enquanto")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("home-draft-card").fetchSemanticsNodes().isNotEmpty() }
+
+        // Apenas Supino (2/2) recebe check e descrição acessível de concluído.
+        compose.onNodeWithTag("home-draft-exercise-check-${doneEx.id}", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("home-draft-exercise-${doneEx.id}")
+            .assertContentDescriptionContains("concluído", substring = true)
+
+        // Remada (1/2), Rosca (0/2) e Prancha (0/2) permanecem sem indicador de conclusão.
+        compose.onNodeWithTag("home-draft-exercise-check-${partialEx.id}", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("home-draft-exercise-${partialEx.id}")
+            .assert(hasContentDescription("Remada Parcial B: 1 de 2 séries concluídas"))
+        compose.onNodeWithTag("home-draft-exercise-check-${notStartedEx.id}", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("home-draft-exercise-${notStartedEx.id}")
+            .assert(hasContentDescription("Rosca Nao Iniciada B: 0 de 2 séries concluídas"))
+        compose.onNodeWithTag("home-draft-exercise-check-${timedEx.id}", useUnmergedTree = true).assertDoesNotExist()
+
+        // Ao concluir a 2ª série de Remada (2/2), o destaque aparece imediatamente no DraftCard.
+        runBlocking {
+            sessions.saveSetAndSetCompleted(partialEx.sets[1].id, SetValues(45.0, 10), true)
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("home-draft-exercise-check-${partialEx.id}", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("home-draft-exercise-${partialEx.id}")
+            .assertContentDescriptionContains("concluído", substring = true)
+
+        // Exercício por tempo: 1/2 segue neutro; 2/2 recebe o destaque de conclusão.
+        runBlocking {
+            sessions.saveSetAndSetCompleted(timedEx.sets[0].id, SetValues(durationSeconds = 45), true)
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription("Prancha Tempo B: 1 de 2 séries concluídas"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("home-draft-exercise-check-${timedEx.id}", useUnmergedTree = true).assertDoesNotExist()
+
+        runBlocking {
+            sessions.saveSetAndSetCompleted(timedEx.sets[1].id, SetValues(durationSeconds = 45), true)
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("home-draft-exercise-check-${timedEx.id}", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("home-draft-exercise-${timedEx.id}")
+            .assertContentDescriptionContains("concluído", substring = true)
+        // Rosca (0/2) continua sem check.
+        compose.onNodeWithTag("home-draft-exercise-check-${notStartedEx.id}", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun captureHomeVisualEvidenceWhenRequested() {
         val captureEnabled = InstrumentationRegistry.getArguments().getString("homeEvidence") == "true"
         if (!captureEnabled) return
@@ -254,10 +335,12 @@ class Sprint13HomeRedesignTest {
             val lower = plans.addWorkout(planId, "Lower Completo")
             val mobility = plans.addWorkout(planId, "Core e Mobilidade")
 
-            val existingByName = exercises.observeAll().first().associateBy { it.name.lowercase() }
+            val existingByName = exercises.observeAll().first().associateTo(mutableMapOf()) { it.name.lowercase() to it.id }
             suspend fun resolveExerciseId(name: String, type: TrackingType = TrackingType.WEIGHT_REPS): Long =
-                existingByName[name.lowercase()]?.id
-                    ?: (exercises.createCustom(ExerciseDraft(name, trackingType = type)) as SaveExerciseResult.Saved).exerciseId
+                existingByName[name.lowercase()]
+                    ?: (exercises.createCustom(ExerciseDraft(name, trackingType = type)) as SaveExerciseResult.Saved)
+                        .exerciseId
+                        .also { existingByName[name.lowercase()] = it }
 
             val upperNames = listOf(
                 "Supino inclinado com halteres",
@@ -282,6 +365,8 @@ class Sprint13HomeRedesignTest {
                 val id = resolveExerciseId(name)
                 plans.addExerciseToWorkout(lower, id, ExerciseTarget.Repetitions(4, 8, 10, Duration.ofSeconds(120)))
             }
+            val lowerPlankId = resolveExerciseId("Prancha abdominal", TrackingType.TIME)
+            plans.addExerciseToWorkout(lower, lowerPlankId, ExerciseTarget.Timed(3, 60, Duration.ofSeconds(45)))
             val coreId = resolveExerciseId("Prancha lateral", TrackingType.TIME)
             plans.addExerciseToWorkout(mobility, coreId, ExerciseTarget.Timed(3, 45, Duration.ofSeconds(45)))
             upper to lower
@@ -301,13 +386,17 @@ class Sprint13HomeRedesignTest {
             compose.onNodeWithTag("home-workout-toggle-$wLong").performScrollTo().performClick()
             compose.waitForIdle()
 
-            // Inicia rascunho na 2ª divisão para evidenciar DraftCard + estado ativo.
+            // Inicia rascunho na 2ª divisão evidenciando concluído (carga), parcial, não iniciado e concluído (tempo).
             runBlocking {
                 sessions.startSession(wSecond)
                 val draft = sessions.observeDraft().first()!!
-                sessions.saveSetAndSetCompleted(draft.exercises[0].sets[0].id, SetValues(80.0, 8), true)
-                sessions.saveSetAndSetCompleted(draft.exercises[0].sets[1].id, SetValues(80.0, 8), true)
+                draft.exercises[0].sets.forEach { set ->
+                    sessions.saveSetAndSetCompleted(set.id, SetValues(80.0, 8), true)
+                }
                 sessions.saveSetAndSetCompleted(draft.exercises[1].sets[0].id, SetValues(60.0, 10), true)
+                draft.exercises[3].sets.forEach { set ->
+                    sessions.saveSetAndSetCompleted(set.id, SetValues(durationSeconds = 60), true)
+                }
                 database.openHelper.writableDatabase.execSQL("UPDATE sessions SET started_at = 1793102400000 WHERE status = 'DRAFT'")
             }
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("home-draft-card").fetchSemanticsNodes().isNotEmpty() }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -146,6 +147,55 @@ class HomeViewModelTest {
         assertEquals("Treino A", stateAfter.draft.workoutName)
         assertEquals(historyBefore, sessions.observeSession(firstDraft.id).first())
         assertTrue(stateAfter.draft.sourceWorkoutId == workoutId)
+    }
+
+    @Test
+    fun `exercicios do rascunho refletem conclusao total para carga e tempo e atualizam ao concluir serie`() = runTest {
+        val planId = plans.createPlan("Misto")
+        plans.setActivePlan(planId)
+        val workoutId = plans.addWorkout(planId, "Dia A")
+        val exRepsId = (exercises.createCustom(ExerciseDraft("Supino B4")) as SaveExerciseResult.Saved).exerciseId
+        val exPartialId = (exercises.createCustom(ExerciseDraft("Remada B4")) as SaveExerciseResult.Saved).exerciseId
+        val exTimedId = (exercises.createCustom(ExerciseDraft("Prancha B4", trackingType = TrackingType.TIME)) as SaveExerciseResult.Saved).exerciseId
+
+        plans.addExerciseToWorkout(workoutId, exRepsId, ExerciseTarget.Repetitions(2, 8, 12, Duration.ofSeconds(90)))
+        plans.addExerciseToWorkout(workoutId, exPartialId, ExerciseTarget.Repetitions(2, 8, 12, Duration.ofSeconds(90)))
+        plans.addExerciseToWorkout(workoutId, exTimedId, ExerciseTarget.Timed(2, 45, Duration.ofSeconds(45)))
+
+        sessions.startSession(workoutId)
+        val initial = viewModel.uiState.awaitFirst { it.draft?.exercises?.size == 3 }.draft!!
+        // Nenhum exercício iniciado: nenhum concluído.
+        assertTrue(initial.exercises.none { it.isCompleted })
+
+        val repsEx = initial.exercises[0]
+        val timedEx = initial.exercises[2]
+
+        // Conclui 1 de 2 séries em Supino (parcial) e 1 de 2 em Prancha (tempo parcial).
+        sessions.saveSetAndSetCompleted(repsEx.sets[0].id, SetValues(50.0, 10), true)
+        sessions.saveSetAndSetCompleted(timedEx.sets[0].id, SetValues(durationSeconds = 45), true)
+        val partialState = viewModel.uiState.awaitFirst { it.draft?.completedSetCount == 2 }.draft!!
+        assertFalse(partialState.exercises[0].isCompleted)
+        assertFalse(partialState.exercises[1].isCompleted)
+        assertFalse(partialState.exercises[2].isCompleted)
+
+        // Conclui a 2ª série de Supino e a 2ª série de Prancha -> ambos ficam concluídos; Remada segue 0/2.
+        sessions.saveSetAndSetCompleted(repsEx.sets[1].id, SetValues(50.0, 10), true)
+        sessions.saveSetAndSetCompleted(timedEx.sets[1].id, SetValues(durationSeconds = 45), true)
+        val completedState = viewModel.uiState.awaitFirst { it.draft?.completedSetCount == 4 }.draft!!
+        assertTrue(completedState.exercises[0].isCompleted)
+        assertFalse(completedState.exercises[1].isCompleted)
+        assertTrue(completedState.exercises[2].isCompleted)
+
+        // Adicionar série extra pendente reverte a conclusão até ela também ser concluída.
+        sessions.addSet(repsEx.id)
+        val withExtraSet = viewModel.uiState.awaitFirst { it.draft?.exercises?.first()?.sets?.size == 3 }.draft!!
+        assertFalse(withExtraSet.exercises[0].isCompleted)
+        sessions.saveSetAndSetCompleted(withExtraSet.exercises[0].sets[2].id, SetValues(50.0, 9), true)
+        val extraCompleted = viewModel.uiState.awaitFirst { it.draft?.completedSetCount == 5 }.draft!!
+        assertTrue(extraCompleted.exercises[0].isCompleted)
+        assertEquals(3, extraCompleted.exercises[0].completedSetCount)
+        assertEquals(0, extraCompleted.exercises[1].completedSetCount)
+        assertEquals(2, extraCompleted.exercises[2].completedSetCount)
     }
 
     private class FakePreferences : UserPreferencesRepository {

@@ -284,6 +284,10 @@
         <item quantity="one">%1$s: %2$d de %3$d série concluída</item>
         <item quantity="other">%1$s: %2$d de %3$d séries concluídas</item>
     </plurals>
+    <plurals name="home_draft_exercise_completed_cd">
+        <item quantity="one">%1$s, concluído: %2$d de %3$d série concluída</item>
+        <item quantity="other">%1$s, concluído: %2$d de %3$d séries concluídas</item>
+    </plurals>
     <plurals name="home_more_exercises">
         <item quantity="one">Ver mais %1$d exercício</item>
         <item quantity="other">Ver mais %1$d exercícios</item>
