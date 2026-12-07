@@ -18,6 +18,8 @@ data class Session(
     val finishedAt: Instant?,
     val restTimer: RestTimer?,
     val exercises: List<SessionExercise>,
+    /** Referência fraca à divisão de origem (sem FK); usada na Home para indicar o treino em andamento. */
+    val sourceWorkoutId: Long? = null,
 ) {
     val completedSetCount: Int get() = exercises.sumOf { exercise -> exercise.sets.count { it.isCompleted } }
     val pendingSetCount: Int get() = exercises.sumOf { exercise -> exercise.sets.count { !it.isCompleted } }

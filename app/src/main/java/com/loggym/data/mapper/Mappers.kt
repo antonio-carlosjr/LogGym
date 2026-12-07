@@ -75,6 +75,7 @@ fun SessionWithExercises.toDomain() = Session(
     finishedAt = session.finishedAt,
     restTimer = restTimerOf(session),
     exercises = exercises.map { it.toDomain() }.sortedBy { it.position },
+    sourceWorkoutId = session.sourceWorkoutId,
 )
 
 internal fun SessionExerciseWithSets.toDomain() = SessionExercise(
