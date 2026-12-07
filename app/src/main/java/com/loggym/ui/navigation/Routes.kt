@@ -9,10 +9,10 @@ data object OnboardingRoute
 data object HomeRoute
 
 @Serializable
-data object ExerciseLibraryRoute
+data object PlansRoute
 
 @Serializable
-data object PlansRoute
+data object StatisticsRoute
 
 @Serializable
 data class PlanEditorRoute(val planId: Long)

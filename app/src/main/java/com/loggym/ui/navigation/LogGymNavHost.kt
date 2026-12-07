@@ -19,13 +19,13 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.loggym.ui.exercises.ExerciseLibraryScreen
 import com.loggym.ui.exercises.ExerciseCreateScreen
 import com.loggym.ui.plans.PlanEditorViewModel
 import com.loggym.ui.history.HistoryDetailScreen
@@ -36,6 +36,7 @@ import com.loggym.ui.plans.PlanEditorScreen
 import com.loggym.ui.plans.PlansScreen
 import com.loggym.ui.session.SessionScreen
 import com.loggym.ui.settings.SettingsScreen
+import com.loggym.ui.statistics.StatisticsScreen
 
 @Composable
 fun LogGymNavHost(
@@ -51,6 +52,7 @@ fun LogGymNavHost(
     val locked = !navigationEnabled || locks[current?.id]?.value == true
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val select: (TopLevelDestination) -> Unit = { if (!locked) navController.selectRoot(it) }
+    var openPlansSignal by rememberSaveable { mutableIntStateOf(0) }
     var skipRestoredFade by remember(navController) { mutableStateOf(openSettings) }
     val navigateBack: () -> Unit = { navController.popBackStack() }
 
@@ -103,22 +105,29 @@ fun LogGymNavHost(
         composable<HomeRoute> { entry -> RootEntry(entry, locks) {
             HomeScreen(
                 onOpenSession = { navController.navigate(SessionRoute) },
-                onOpenPlans = { select(TopLevelDestination.PLANS) },
+                onOpenPlans = {
+                    if (!locked) {
+                        openPlansSignal++
+                        navController.selectRoot(TopLevelDestination.PLANS)
+                    }
+                },
             )
         } }
-        composable<ExerciseLibraryRoute> { entry -> RootEntry(entry, locks) {
-            ExerciseLibraryScreen(onBack = { select(TopLevelDestination.HOME) }, showBack = false,
+        composable<PlansRoute> { entry -> RootEntry(entry, locks) {
+            PlansScreen(
+                onBack = { select(TopLevelDestination.HOME) },
+                showBack = false,
+                onOpenPlan = { planId -> navController.navigate(PlanEditorRoute(planId)) },
                 onCreateExercise = {
                     if (navController.currentBackStackEntry == entry && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
                         navController.navigate(ExerciseCreateRoute)
                     }
-                })
-        } }
-        composable<PlansRoute> { entry -> RootEntry(entry, locks) {
-            PlansScreen(
-                onBack = { select(TopLevelDestination.HOME) }, showBack = false,
-                onOpenPlan = { planId -> navController.navigate(PlanEditorRoute(planId)) },
+                },
+                openPlansSignal = openPlansSignal,
             )
+        } }
+        composable<StatisticsRoute> { entry -> RootEntry(entry, locks) {
+            StatisticsScreen(onBack = { select(TopLevelDestination.HOME) }, showBack = false)
         } }
         composable<PlanEditorRoute> { entry ->
             val viewModel = hiltViewModel<PlanEditorViewModel>(entry)

@@ -31,7 +31,6 @@ fun HistoryScreen(onBack: () -> Unit, onOpenSession: (Long) -> Unit, viewModel: 
                 state.failed -> item { HistoryError(viewModel::retry) }
                 state.sessions.isEmpty() -> item { EmptyState(stringResource(R.string.history_empty)) }
             }
-            state.overview?.let { overview -> item(key = "summary") { HistorySummary(overview) } }
             items(state.sessions, key = { it.id }) { session ->
                 ElevatedCard(onClick = { onOpenSession(session.id) }, modifier = Modifier.fillMaxWidth(),
                     colors = com.loggym.ui.components.LogGymCardDefaults.colors(), elevation = com.loggym.ui.components.LogGymCardDefaults.elevation()) {

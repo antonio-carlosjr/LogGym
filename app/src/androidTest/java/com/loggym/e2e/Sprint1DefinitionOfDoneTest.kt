@@ -64,7 +64,11 @@ class Sprint1DefinitionOfDoneTest {
 
         // Nativos: sem edição nem exclusão (RF-18, RF-19), com observação do usuário (RF-133).
         waitFor("Nenhum plano ativo")
-        click("Exercícios")
+        composeRule.onNodeWithTag("tab-plans").assertIsDisplayed().performClick().assertIsSelected()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodes(hasTestTag("plans-subtab-exercises")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("plans-subtab-exercises").performClick().assertIsSelected()
         typeInto("stiff")
         click("Stiff")
         waitFor("Exercício nativo")

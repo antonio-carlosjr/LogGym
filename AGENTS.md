@@ -22,7 +22,8 @@
 
 ## Pull requests
 
-- O Codex implementa, testa, revisa tecnicamente, acompanha a CI e cria/atualiza o PR com entregas e limitações.
-- O responsável realiza a homologação funcional e o merge manualmente no GitHub. Não execute merge nem habilite auto-merge.
+- O agente implementa, testa, revisa tecnicamente e apresenta entregas, resultados e limitações. Tem autonomia técnica para executar `git push`, criar/atualizar PRs e realizar merges, **somente mediante autorização explícita do responsável**.
+- Aprovação da implementação ou homologação manual **não** autoriza automaticamente `git push`, criação/atualização de PR ou merge. Quando o responsável aprovar sem especificar as operações no GitHub, pergunte explicitamente quais delas estão autorizadas e execute apenas as autorizadas.
+- Sem autorização explícita de merge, não execute merge nem habilite auto-merge. Mesmo com autorização, o merge exige homologação do responsável, verificações obrigatórias executadas, CI aprovada (quando aplicável), ausência de conflitos ou problemas conhecidos, convenção de merge do repositório (merge commit) e preservação de alterações locais; se qualquer condição falhar, interrompa e informe.
 - Não use force push, desative proteções ou simule revisões. Publicar release exige autorização própria.
-- Preserve os registros históricos; a política vigente detalhada fica em TAREFAS.md, sem duplicá-la aqui.
+- Preserve os registros históricos; a política vigente detalhada fica em [TAREFAS.md](docs/TAREFAS.md), sem duplicá-la aqui.

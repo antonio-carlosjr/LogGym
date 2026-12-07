@@ -38,9 +38,12 @@ class Sprint3FlowTest {
     @Test fun onboardingMixedPartialSessionHistoryAndReadOnlyDetail() {
         click("Criar plano personalizado")
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        click("Estatísticas")
+        waitFor("Finalize um treino para acompanhar suas estatísticas.")
+        // RF-169: sem sessões finalizadas, o resumo não exibe zeros no lugar do estado vazio.
+        assertTrue(compose.onAllNodesWithTag("history-summary").fetchSemanticsNodes().isEmpty())
         click("Histórico")
         waitFor("Você ainda não finalizou nenhum treino.")
-        // RF-169: sem sessões finalizadas, o resumo não exibe zeros no lugar do estado vazio.
         assertTrue(compose.onAllNodesWithTag("history-summary").fetchSemanticsNodes().isEmpty())
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         click("Planos")
@@ -81,13 +84,16 @@ class Sprint3FlowTest {
         assertNotNull(runBlocking { sessions.observeDraft().first() })
         click("Finalizar")
         click("Finalizar")
-        click("Histórico")
-        // RF-169: resumo fixo acima da lista, calculado só com a sessão finalizada.
+        click("Estatísticas")
+        // RF-169: resumo geral migrado para a aba Estatísticas, calculado só com a sessão finalizada.
         waitFor("Resumo")
         compose.onNodeWithTag("history-summary-total").assert(hasText("1"))
         compose.onNodeWithTag("history-summary-7").assert(hasText("1"))
         compose.onNodeWithTag("history-summary-30").assert(hasText("1"))
         compose.onNodeWithTag("history-summary-last").assert(hasText("Último: Treino misto S3", substring = true))
+        click("Histórico")
+        waitFor("Treino misto S3")
+        assertTrue(compose.onAllNodesWithTag("history-summary").fetchSemanticsNodes().isEmpty())
         click("Treino misto S3")
         waitFor("Registro somente leitura")
         waitFor("Carga: 0 kg")

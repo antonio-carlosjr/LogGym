@@ -11,7 +11,7 @@ import com.loggym.R
 enum class TopLevelDestination(val route: Any, @StringRes val label: Int, @DrawableRes val icon: Int) {
     HOME(HomeRoute, R.string.nav_home, R.drawable.ic_nav_home),
     PLANS(PlansRoute, R.string.ui_planos, R.drawable.ic_nav_plans),
-    EXERCISES(ExerciseLibraryRoute, R.string.ui_exercicios, R.drawable.ic_nav_exercises),
+    STATISTICS(StatisticsRoute, R.string.nav_statistics, R.drawable.ic_nav_statistics),
     HISTORY(HistoryRoute, R.string.history_title, R.drawable.ic_history),
     SETTINGS(SettingsRoute, R.string.nav_settings, R.drawable.ic_nav_settings);
 
@@ -20,7 +20,7 @@ enum class TopLevelDestination(val route: Any, @StringRes val label: Int, @Drawa
             destination == null -> null
             destination.hasRoute<HomeRoute>() -> HOME
             destination.hasRoute<PlansRoute>() -> PLANS
-            destination.hasRoute<ExerciseLibraryRoute>() -> EXERCISES
+            destination.hasRoute<StatisticsRoute>() -> STATISTICS
             destination.hasRoute<HistoryRoute>() -> HISTORY
             destination.hasRoute<SettingsRoute>() -> SETTINGS
             else -> null
@@ -41,7 +41,7 @@ fun NavController.selectRoot(destination: TopLevelDestination) {
 fun NavController.clearRootStacks() {
     clearBackStack<HomeRoute>()
     clearBackStack<PlansRoute>()
-    clearBackStack<ExerciseLibraryRoute>()
+    clearBackStack<StatisticsRoute>()
     clearBackStack<HistoryRoute>()
     clearBackStack<SettingsRoute>()
     popBackStack(graph.id, inclusive = true)
