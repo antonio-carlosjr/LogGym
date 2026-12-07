@@ -255,8 +255,9 @@ class Sprint14ExecutionExperienceTest {
 
         val listBounds = compose.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot
         val handleCenterY = compose.onNodeWithTag("exercise-drag-${ids[0]}").fetchSemanticsNode().boundsInRoot.center.y
-        // Leva o dedo para a borda inferior da viewport e mantém o dedo PARADO por ~1,4 s para acionar autoscroll contínuo.
-        val targetDeltaY = (listBounds.bottom - 36f) - handleCenterY
+        // Leva o dedo para a borda inferior da viewport e mantém o dedo PARADO para acionar autoscroll contínuo.
+        val edgeInsetPx = with(compose.density) { 16.dp.toPx() }
+        val targetDeltaY = (listBounds.bottom - edgeInsetPx) - handleCenterY
         assertTrue("Viewport precisa comportar arraste até a borda inferior", targetDeltaY > 100f)
 
         val dragNode = compose.onNodeWithTag("exercise-drag-${ids[0]}")

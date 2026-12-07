@@ -256,17 +256,22 @@ internal class SessionExerciseReorderState(
 
         val spacing = layoutInfo.mainAxisItemSpacing.toFloat()
         val hysteresisPx = with(density) { SWAP_HYSTERESIS_DP.dp.toPx() }
+        val minVisibleSlotPx = with(density) { MIN_DRAGGED_SLOT_VISIBLE_DP.dp.toPx() }
         val draggedTop = draggedInfo.offset + dragOffsetY
         val draggedCenter = draggedTop + draggedInfo.size / 2f
 
         val swap: Pair<Int, Float>? = when {
             (dragOffsetY > 0f || preferredDirection > 0) && currentIndex < order.lastIndex -> {
                 val nextInfo = exerciseItems.firstOrNull { it.key == exerciseKey(order[currentIndex + 1]) }
-                // Só compara quando o LazyColumn já refletiu a ordem local atual no layout.
+                // Só compara quando o LazyColumn já refletiu a ordem local atual no layout e
+                // garante que o novo slot do item arrastado permaneça visível para não ser despejado.
                 if (nextInfo != null && nextInfo.offset > draggedInfo.offset) {
+                    val newSlotTop = draggedInfo.offset + nextInfo.size + spacing
+                    val keepsDraggedVisible =
+                        newSlotTop <= layoutInfo.viewportEndOffset - minVisibleSlotPx || !listState.canScrollForward
                     val hysteresis = minOf(hysteresisPx, nextInfo.size * SWAP_HYSTERESIS_FRACTION)
                     val threshold = nextInfo.offset + nextInfo.size / 2f + hysteresis
-                    if (draggedCenter > threshold) {
+                    if (keepsDraggedVisible && draggedCenter > threshold) {
                         (currentIndex + 1) to -(nextInfo.size + spacing)
                     } else null
                 } else null
@@ -274,9 +279,12 @@ internal class SessionExerciseReorderState(
             (dragOffsetY < 0f || preferredDirection < 0) && currentIndex > 0 -> {
                 val prevInfo = exerciseItems.firstOrNull { it.key == exerciseKey(order[currentIndex - 1]) }
                 if (prevInfo != null && prevInfo.offset < draggedInfo.offset) {
+                    val newSlotBottom = prevInfo.offset + draggedInfo.size
+                    val keepsDraggedVisible =
+                        newSlotBottom >= layoutInfo.viewportStartOffset + minVisibleSlotPx || !listState.canScrollBackward
                     val hysteresis = minOf(hysteresisPx, prevInfo.size * SWAP_HYSTERESIS_FRACTION)
                     val threshold = prevInfo.offset + prevInfo.size / 2f - hysteresis
-                    if (draggedCenter < threshold) {
+                    if (keepsDraggedVisible && draggedCenter < threshold) {
                         (currentIndex - 1) to (prevInfo.size + spacing)
                     } else null
                 } else null
@@ -331,6 +339,7 @@ internal class SessionExerciseReorderState(
         private const val MAX_AUTOSCROLL_DP_PER_SEC = 1050f
         private const val SWAP_HYSTERESIS_DP = 8f
         private const val SWAP_HYSTERESIS_FRACTION = 0.15f
+        private const val MIN_DRAGGED_SLOT_VISIBLE_DP = 24f
         private const val MAX_FRAME_DT_SECONDS = 0.05f
 
         fun exerciseKey(id: Long): String = "$EXERCISE_KEY_PREFIX$id"
