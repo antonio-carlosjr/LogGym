@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -147,12 +148,31 @@ internal class SessionExerciseReorderState(
         autoscrollJob = null
     }
 
+    private fun isLayoutSyncedWithLocalOrder(layoutInfo: LazyListLayoutInfo): Boolean {
+        val order = localOrder ?: return true
+        val visibleExerciseIds = layoutInfo.visibleItemsInfo.mapNotNull { info ->
+            val key = info.key as? String ?: return@mapNotNull null
+            if (!key.startsWith(EXERCISE_KEY_PREFIX)) return@mapNotNull null
+            key.removePrefix(EXERCISE_KEY_PREFIX).toLongOrNull()
+        }
+        if (visibleExerciseIds.isEmpty()) return true
+        var prevOrderIndex = -1
+        for (id in visibleExerciseIds) {
+            val idx = order.indexOf(id)
+            if (idx < 0 || idx <= prevOrderIndex) return false
+            prevOrderIndex = idx
+        }
+        return true
+    }
+
     private fun updateAutoscrollState(keepAliveForFollowUpSwap: Boolean = false) {
-        if (draggedId != null && (computeAutoscrollVelocityPxPerSec() != 0f || keepAliveForFollowUpSwap)) {
+        val layoutPending = !isLayoutSyncedWithLocalOrder(listState.layoutInfo)
+        val velocity = if (layoutPending) 0f else computeAutoscrollVelocityPxPerSec()
+        if (draggedId != null && (velocity != 0f || keepAliveForFollowUpSwap || layoutPending)) {
             if (autoscrollJob?.isActive != true) {
                 startAutoscrollLoop()
             }
-        } else if (autoscrollJob?.isActive == true && computeAutoscrollVelocityPxPerSec() == 0f) {
+        } else if (autoscrollJob?.isActive == true && velocity == 0f) {
             stopAutoscroll()
         }
     }
@@ -162,6 +182,7 @@ internal class SessionExerciseReorderState(
         autoscrollJob = scope.launch {
             var lastFrameNanos = 0L
             var idleFramesAfterSwap = 0
+            var pendingLayoutFrames = 0
             try {
                 while (isActive && draggedId != null) {
                     val frameNanos = withFrameNanos { it }
@@ -172,6 +193,14 @@ internal class SessionExerciseReorderState(
                     }
                     lastFrameNanos = frameNanos
                     if (dtSeconds <= 0f) continue
+
+                    if (!isLayoutSyncedWithLocalOrder(listState.layoutInfo)) {
+                        // Aguarda o LazyColumn refletir a troca recente antes de medir a borda/próxima troca.
+                        pendingLayoutFrames++
+                        if (pendingLayoutFrames >= MAX_PENDING_LAYOUT_FRAMES) break
+                        continue
+                    }
+                    pendingLayoutFrames = 0
 
                     val speedPxPerSec = computeAutoscrollVelocityPxPerSec()
                     val consumed = if (speedPxPerSec != 0f) {
@@ -208,6 +237,7 @@ internal class SessionExerciseReorderState(
     private fun computeAutoscrollVelocityPxPerSec(): Float {
         val activeId = draggedId ?: return 0f
         val layoutInfo = listState.layoutInfo
+        if (!isLayoutSyncedWithLocalOrder(layoutInfo)) return 0f
         val draggedInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == exerciseKey(activeId) } ?: return 0f
         val viewportStart = layoutInfo.viewportStartOffset.toFloat()
         val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
@@ -247,6 +277,7 @@ internal class SessionExerciseReorderState(
         val activeId = draggedId ?: return false
         val order = localOrder ?: return false
         val layoutInfo = listState.layoutInfo
+        if (!isLayoutSyncedWithLocalOrder(layoutInfo)) return false
         val exerciseItems = layoutInfo.visibleItemsInfo.filter {
             (it.key as? String)?.startsWith(EXERCISE_KEY_PREFIX) == true
         }
@@ -340,6 +371,7 @@ internal class SessionExerciseReorderState(
         private const val SWAP_HYSTERESIS_DP = 8f
         private const val SWAP_HYSTERESIS_FRACTION = 0.15f
         private const val MIN_DRAGGED_SLOT_VISIBLE_DP = 24f
+        private const val MAX_PENDING_LAYOUT_FRAMES = 10
         private const val MAX_FRAME_DT_SECONDS = 0.05f
 
         fun exerciseKey(id: Long): String = "$EXERCISE_KEY_PREFIX$id"
