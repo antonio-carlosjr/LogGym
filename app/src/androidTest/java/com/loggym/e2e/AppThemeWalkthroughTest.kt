@@ -24,7 +24,7 @@ import javax.inject.Inject
 /** Same fixture/navigation before and after S8. Captures are opt-in artifacts, never golden assertions. */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint8VisualEvidenceTest {
+class AppThemeWalkthroughTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
     @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
     @Inject lateinit var plans: PlanRepository

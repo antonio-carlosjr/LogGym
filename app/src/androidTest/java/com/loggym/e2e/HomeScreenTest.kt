@@ -34,7 +34,7 @@ import javax.inject.Inject
  */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint13HomeRedesignTest {
+class HomeScreenTest {
 
     @get:Rule(order = 0)
     val hilt = HiltAndroidRule(this)

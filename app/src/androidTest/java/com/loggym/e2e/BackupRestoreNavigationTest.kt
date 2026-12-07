@@ -29,7 +29,7 @@ import javax.inject.Singleton
 
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint7RestoreNavigationTest {
+class BackupRestoreNavigationTest {
     @Module @InstallIn(SingletonComponent::class)
     object EngineModule {
         @Provides @Singleton fun engine(@ApplicationContext context: Context, database: LogGymDatabase,

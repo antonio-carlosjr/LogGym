@@ -42,7 +42,7 @@ import java.time.ZoneOffset
 
 /** Cobertura ponta a ponta dos refinamentos da tela de execução: reordenação, long press e ações do cabeçalho. */
 @RunWith(AndroidJUnit4::class)
-class Sprint11ExecutionRefinementsTest {
+class SessionGesturesAndActionsTest {
     private val models = TestViewModelStore()
 
     @get:Rule val compose = createComposeRule()

@@ -21,7 +21,7 @@ import javax.inject.Inject
 /** Fluxo real de navegação e Room: prescrever, executar parcialmente e consultar snapshots. */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint3FlowTest {
+class SessionHistoryAndStatisticsFlowTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
     @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
     @Inject lateinit var exercises: ExerciseRepository

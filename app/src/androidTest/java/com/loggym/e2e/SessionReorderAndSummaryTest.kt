@@ -56,7 +56,7 @@ import kotlin.math.abs
  *   entre nulo e zero) sem sobreposição com o RestCard flutuante.
  */
 @RunWith(AndroidJUnit4::class)
-class Sprint14ExecutionExperienceTest {
+class SessionReorderAndSummaryTest {
 
     private val models = TestViewModelStore()
 

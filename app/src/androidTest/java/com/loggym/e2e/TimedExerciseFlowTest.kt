@@ -67,7 +67,7 @@ class TimedExerciseFlowTest {
                         runBlocking { sessions.startSession(workout) }
                         sessionVm = models.retain(SessionViewModel(sessions, clock))
                         stage = 2
-                    }, onCreateExercise = { error("Cadastro contextual pertence ao Sprint4FlowTest") }, viewModel = editorVm)
+                    }, onCreateExercise = { error("Cadastro contextual pertence ao PrescriptionClearAndPrefillFlowTest") }, viewModel = editorVm)
                     4 -> ExerciseCreateScreen(onBack = { stage = 0 }, onSaved = { stage = 0 }, viewModel = createVm)
                     2 -> SessionScreen(onBack = { finished = true; stage = 3 }, viewModel = sessionVm!!, historyViewModel = historyVm)
                 }

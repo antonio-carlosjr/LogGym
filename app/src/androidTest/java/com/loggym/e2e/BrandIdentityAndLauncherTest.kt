@@ -32,7 +32,7 @@ import java.io.File
 import kotlin.math.*
 
 @RunWith(AndroidJUnit4::class)
-class Sprint8BrandTest {
+class BrandIdentityAndLauncherTest {
     @get:Rule val compose = createComposeRule()
     @Test fun explicitThemesRenderOriginalLogoColorsAndLargeTextActionsWithoutOverlap() {
         val dark = mutableStateOf(false);val scale = mutableStateOf(1f)

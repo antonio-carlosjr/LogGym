@@ -22,7 +22,7 @@ import java.time.Duration
 
 /** S11: blocos de série com alvos de 48 dp, estados acessíveis e ações separadas. */
 @RunWith(AndroidJUnit4::class)
-class Sprint11SetTilesTest {
+class SessionSetTilesTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun tilesExposeSeparateActionsStatesAndTargetsAtLargeFont() {

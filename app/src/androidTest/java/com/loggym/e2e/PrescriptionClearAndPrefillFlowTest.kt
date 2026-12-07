@@ -16,7 +16,7 @@ import javax.inject.Inject
 
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint4FlowTest {
+class PrescriptionClearAndPrefillFlowTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
     @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
     @Inject lateinit var plans: PlanRepository
