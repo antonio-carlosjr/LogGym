@@ -271,9 +271,10 @@ class Sprint14ExecutionExperienceTest {
             }
         }
         // Mantém o dedo imóvel na borda inferior enquanto quadros reais rodam o Job contínuo de autoscroll
-        // até que o último exercício (Exercicio 7) entre na viewport.
+        // até alcançar o fim da lista (último exercício visível ou cartão de resumo ao final).
         compose.waitUntil(6_000) {
-            compose.onAllNodesWithTag("exercise-header-${ids[6]}").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("exercise-header-${ids[6]}").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithTag("session-summary-card").fetchSemanticsNodes().isNotEmpty()
         }
         dragNode.performTouchInput { up() }
 
