@@ -23,6 +23,7 @@ class SessionViewModelTest {
     private lateinit var vm: SessionViewModel
     private val persistence = com.loggym.domain.backup.PersistenceCoordinator()
     private val preferences = com.loggym.FakeUserPreferences()
+    private val draftTimerStore = com.loggym.FakeDraftTimerStore()
     private var failPreferenceRead = false
     private val preferenceSource = object : com.loggym.domain.repository.UserPreferencesRepository by preferences {
         override val settings: Flow<UserSettings> get() = flow {
@@ -39,7 +40,8 @@ class SessionViewModelTest {
         store.clear()
         vm = ViewModelProvider(store, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = SessionViewModel(repository, clock, persistence, preferenceSource) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                SessionViewModel(repository, clock, persistence, preferenceSource, draftTimerStore) as T
         })[SessionViewModel::class.java]
     }
     @After fun close() { store.clear(); Dispatchers.resetMain() }
@@ -436,25 +438,173 @@ class SessionViewModelTest {
         assertEquals(listOf(1L, 2L), vm.uiState.value.session!!.exercises.map { it.id })
     }
 
-    @Test fun elapsedSecondsDerivedFromStartedAtAdvancesWithClockWhileActiveAndClampsNegative() = runTest(dispatcher) {
-        val start = clock.instant()
-        repository.draft.value = repository.draft.value!!.copy(startedAt = start.plusSeconds(10))
+    @Test fun draftTimerPausesOnlyOnInAppExitExcludesDraftIntervalAndResumesAccumulated() = runTest(dispatcher) {
         runCurrent()
         assertEquals(0L, vm.uiState.value.elapsedSeconds)
 
-        repository.draft.value = repository.draft.value!!.copy(startedAt = start.minusSeconds(125))
-        runCurrent()
+        // Conta normalmente na tela de execução
+        vm.setActive(true); runCurrent()
+        clock.now = clock.now.plusSeconds(125)
+        advanceTimeBy(1_000); runCurrent()
         assertEquals(125L, vm.uiState.value.elapsedSeconds)
 
-        vm.setActive(true); runCurrent()
-        clock.now = clock.now.plusSeconds(3)
-        advanceTimeBy(3_000); runCurrent()
-        assertEquals(128L, vm.uiState.value.elapsedSeconds)
+        // Sair da tela de execução (back) pausa e persiste ANTES de exitReady = true
+        vm.back(); runCurrent()
+        assertTrue(vm.uiState.value.exitReady)
+        val persisted = draftTimerStore.read()!!
+        assertEquals(125_000L, persisted.accumulatedMillis)
+        assertNull(persisted.activeSinceMillis)
 
+        // Tempo em rascunho fora da tela de execução (20 min) NÃO é contabilizado
+        clock.now = clock.now.plusSeconds(20 * 60)
+        recreateModel(); runCurrent()
+        assertEquals(125L, vm.uiState.value.elapsedSeconds)
+
+        // Retomando na tela de execução, continua a partir dos 125s acumulados
+        vm.setActive(true); runCurrent()
+        clock.now = clock.now.plusSeconds(15)
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals(140L, vm.uiState.value.elapsedSeconds)
         vm.setActive(false); runCurrent()
-        clock.now = clock.now.plusSeconds(10)
+    }
+
+    @Test fun backgroundOnStopScreenLockAndOtherAppKeepCountingWithoutPausingOrResetting() = runTest(dispatcher) {
+        runCurrent()
+        val initialActiveSince = draftTimerStore.read()!!.activeSinceMillis
+        assertNotNull(initialActiveSince)
+
+        vm.setActive(true); runCurrent()
+        clock.now = clock.now.plusSeconds(30)
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals(30L, vm.uiState.value.elapsedSeconds)
+
+        // Simula ON_STOP (trocar para Spotify/WhatsApp, bloquear tela, app em segundo plano)
+        vm.setActive(false); runCurrent()
+        assertEquals("ON_STOP nunca deve chamar pause()", 0, draftTimerStore.pauseCalls)
+        assertEquals(initialActiveSince, draftTimerStore.read()!!.activeSinceMillis)
+
+        // 3 minutos fora do LogGym (em outro app ou com tela bloqueada)
+        clock.now = clock.now.plusSeconds(180)
         advanceTimeBy(10_000); runCurrent()
-        assertEquals(128L, vm.uiState.value.elapsedSeconds)
+
+        // Ao retornar ao LogGym (ON_START), o tempo exibido inclui todo o período em segundo plano
+        vm.setActive(true); runCurrent()
+        assertEquals(210L, vm.uiState.value.elapsedSeconds)
+        assertEquals(initialActiveSince, draftTimerStore.read()!!.activeSinceMillis)
+        vm.setActive(false); runCurrent()
+    }
+
+    @Test fun editsTogglesDialogsHistorySheetAndReorderingNeverPauseTimer() = runTest(dispatcher) {
+        runCurrent()
+        val activeSince = draftTimerStore.read()!!.activeSinceMillis
+        vm.setActive(true); runCurrent()
+
+        clock.now = clock.now.plusSeconds(10)
+        vm.edit(10) { it.copy(weight = "50", reps = "8") }
+        vm.toggle(10); runCurrent()
+        clock.now = clock.now.plusSeconds(10)
+        vm.setHistoryOpen(true); vm.setHistoryOpen(false)
+        vm.requestClearExercise(1); vm.dismissDialog()
+        vm.requestDiscard(); vm.dismissDialog()
+        vm.moveExercise(1, 1); runCurrent()
+        clock.now = clock.now.plusSeconds(10)
+        advanceTimeBy(1_000); runCurrent()
+
+        assertEquals(0, draftTimerStore.pauseCalls)
+        assertEquals(activeSince, draftTimerStore.read()!!.activeSinceMillis)
+        assertEquals(30L, vm.uiState.value.elapsedSeconds)
+        vm.setActive(false); runCurrent()
+    }
+
+    @Test fun activityRecreationAndProcessDeathWhileActiveIncludeElapsedInterval() = runTest(dispatcher) {
+        runCurrent()
+        val initialActiveSince = draftTimerStore.read()!!.activeSinceMillis
+        clock.now = clock.now.plusSeconds(40)
+
+        // Recriação de Activity (mantendo o mesmo ViewModel): onStop -> onStart preserva activeSinceMillis
+        vm.setActive(false); runCurrent()
+        clock.now = clock.now.plusSeconds(5)
+        vm.setActive(true); runCurrent()
+        assertEquals(45L, vm.uiState.value.elapsedSeconds)
+        assertEquals(initialActiveSince, draftTimerStore.read()!!.activeSinceMillis)
+
+        // Morte do processo enquanto ativo (sem onCleared/back): novo ViewModel lê activeSinceMillis intacto
+        val survivingStore = draftTimerStore
+        clock.now = clock.now.plusSeconds(75) // 75s enquanto processo estava morto
+        val freshStore = ViewModelStore()
+        val restoredVm = ViewModelProvider(freshStore, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                SessionViewModel(repository, clock, persistence, preferenceSource, survivingStore) as T
+        })[SessionViewModel::class.java]
+        runCurrent()
+        assertEquals(120L, restoredVm.uiState.value.elapsedSeconds)
+        assertEquals(initialActiveSince, survivingStore.read()!!.activeSinceMillis)
+        vm.setActive(false); runCurrent()
+        // Finaliza limpo para o After
+        restoredVm.back(); runCurrent()
+        freshStore.clear()
+    }
+
+    @Test fun processDeathWhilePausedExcludesDeadIntervalUntilResumed() = runTest(dispatcher) {
+        runCurrent()
+        clock.now = clock.now.plusSeconds(90)
+        vm.back(); runCurrent()
+        assertTrue(vm.uiState.value.exitReady)
+        assertNull(draftTimerStore.read()!!.activeSinceMillis)
+        assertEquals(90_000L, draftTimerStore.read()!!.accumulatedMillis)
+
+        // Processo morre e 45 minutos passam enquanto o treino estava pausado em rascunho
+        clock.now = clock.now.plusSeconds(45 * 60)
+        recreateModel(); runCurrent()
+        assertEquals(90L, vm.uiState.value.elapsedSeconds)
+
+        clock.now = clock.now.plusSeconds(12)
+        vm.setActive(true); runCurrent()
+        assertEquals(102L, vm.uiState.value.elapsedSeconds)
+        vm.setActive(false); runCurrent()
+    }
+
+    @Test fun finishDiscardInvalidBackAndOnClearedFallbackRespectTimerContract() = runTest(dispatcher) {
+        runCurrent()
+        clock.now = clock.now.plusSeconds(20)
+
+        // back() bloqueado por entrada inválida NÃO pausa o cronômetro
+        vm.edit(10) { it.copy(weight = "23,") }
+        vm.back(); runCurrent()
+        assertFalse(vm.uiState.value.exitReady)
+        assertNotNull(draftTimerStore.read()!!.activeSinceMillis)
+
+        // Finalizar limpa o registro da sessão
+        vm.edit(10) { it.copy(weight = "20", reps = "8") }
+        vm.toggle(10); runCurrent()
+        vm.confirmFinish(); runCurrent()
+        assertTrue(vm.uiState.value.exitReady)
+        assertNull(draftTimerStore.read())
+        assertTrue(1L in draftTimerStore.clearForSessionCalls)
+
+        // Descarte em nova sessão também limpa o registro
+        val secondSession = Session(
+            2, SessionStatus.DRAFT, "Plano", "B", clock.instant(), null, null,
+            listOf(SessionExercise(3, 1, "Supino", emptySet(), 0,
+                ExerciseTarget.Repetitions(1, 8, 12, Duration.ofSeconds(30)),
+                listOf(SessionSet(20, 0, null, null, false)))),
+        )
+        repository.draft.value = secondSession
+        recreateModel(); runCurrent()
+        assertEquals(2L, draftTimerStore.read()!!.sessionId)
+        vm.requestDiscard(); vm.confirmDiscard(); runCurrent()
+        assertNull(draftTimerStore.read())
+        assertTrue(2L in draftTimerStore.clearForSessionCalls)
+
+        // Fallback em onCleared() pausa se a rota for removida sem passar por back()
+        repository.draft.value = secondSession
+        recreateModel(); runCurrent()
+        clock.now = clock.now.plusSeconds(35)
+        store.clear() // aciona onCleared() sem back()
+        val pausedByClear = draftTimerStore.read()!!
+        assertNull(pausedByClear.activeSinceMillis)
+        assertEquals(35_000L, pausedByClear.accumulatedMillis)
     }
 
     private class MutableClock(var now: Instant = Instant.parse("2026-10-22T12:00:00Z")) : Clock() {

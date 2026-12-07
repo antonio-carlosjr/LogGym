@@ -16,6 +16,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.loggym.FakeDraftTimerStore
 import com.loggym.FakeUserPreferences
 import com.loggym.data.local.LogGymDatabase
 import com.loggym.data.repository.ExerciseRepositoryImpl
@@ -85,6 +86,7 @@ class Sprint14ExecutionExperienceTest {
     private lateinit var plans: PlanRepositoryImpl
     private lateinit var sessions: SessionRepositoryImpl
     private lateinit var preferences: FakeUserPreferences
+    private lateinit var draftTimerStore: FakeDraftTimerStore
     private lateinit var clock: ControllableClock
     private lateinit var vm: SessionViewModel
     private val dark = mutableStateOf(false)
@@ -97,9 +99,10 @@ class Sprint14ExecutionExperienceTest {
         db = Room.inMemoryDatabaseBuilder(context, LogGymDatabase::class.java).build()
         clock = ControllableClock()
         preferences = FakeUserPreferences()
+        draftTimerStore = FakeDraftTimerStore()
         exercisesRepo = ExerciseRepositoryImpl(db, db.exerciseDao())
         plans = PlanRepositoryImpl(db, db.planDao(), db.exerciseDao(), clock)
-        sessions = SessionRepositoryImpl(db, db.sessionDao(), db.planDao(), clock, preferences)
+        sessions = SessionRepositoryImpl(db, db.sessionDao(), db.planDao(), clock, preferences, draftTimerStore = draftTimerStore)
     }
 
     @After
@@ -109,7 +112,7 @@ class Sprint14ExecutionExperienceTest {
     }
 
     private fun mountSession() {
-        vm = retain(SessionViewModel(sessions, clock, preferences = preferences))
+        vm = retain(SessionViewModel(sessions, clock, preferences = preferences, draftTimerStore = draftTimerStore))
         val historyVm = retain(ExerciseHistoryViewModel(sessions))
         compose.setContent {
             var open by remember { mutableStateOf(true) }
@@ -118,7 +121,7 @@ class Sprint14ExecutionExperienceTest {
                     SessionScreen(onBack = { open = false }, viewModel = vm, historyViewModel = historyVm)
                 } else {
                     Button(onClick = {
-                        vm = retain(SessionViewModel(sessions, clock, preferences = preferences))
+                        vm = retain(SessionViewModel(sessions, clock, preferences = preferences, draftTimerStore = draftTimerStore))
                         open = true
                     }) { Text("Retomar sessao") }
                 }
@@ -306,11 +309,10 @@ class Sprint14ExecutionExperienceTest {
             sessions.updateSetValues(elevSet1, SetValues(22.5, 10))
             sessions.updateSetValues(pranchaSet1, SetValues(durationSeconds = 45))
         }
-        // Avança o relógio 12 min 05 s após startedAt para verificar formatação mm:ss.
-        clock.current = draft.startedAt.plusSeconds(12 * 60 + 5)
-
+        // Monta a sessão e aguarda inicialização do cronômetro ativo.
         mountSession()
         waitForExercise(ids[0])
+        compose.waitUntil(5_000) { draftTimerStore.currentRecord()?.activeSinceMillis != null }
 
         // 1. Cabeçalho simplificado: exibe apenas workoutName, sem subtítulo com planName nem "0/5 séries".
         compose.onNodeWithText("Treino Push A").assertIsDisplayed()
@@ -322,14 +324,36 @@ class Sprint14ExecutionExperienceTest {
             .assertIsDisplayed()
             .assert(hasContentDescription("0 de 5 séries concluídas"))
 
-        // 3. Cartão de resumo ao final da lista: estado inicial (0/5, volume "—", tempo "12:05").
+        // 3. Cartão de resumo ao final da lista: inicia em 00:00, avança enquanto ativo para 12:05 e exibe "Volume Load".
+        clock.current = clock.current.plusSeconds(12 * 60 + 5)
+        compose.waitUntil(5_000) { vm.uiState.value.elapsedSeconds == 12L * 60 + 5 }
         compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
         compose.onNodeWithTag("session-summary-card").assertIsDisplayed()
         compose.onNodeWithTag("session-summary-elapsed").assertTextContains("12:05")
         compose.onNodeWithTag("session-summary-sets").assertTextContains("0/5")
         compose.onNodeWithTag("session-summary-volume")
+            .assertTextContains("Volume Load")
             .assertTextContains("—")
-            .assert(hasContentDescription("Volume total: não disponível"))
+            .assert(hasContentDescription("Volume Load: não disponível"))
+
+        // 3b. Simulação de segundo plano (ON_STOP/ON_START): NÃO pausa e inclui tempo em segundo plano (+15s -> 12:20).
+        compose.runOnIdle { vm.setActive(false) }
+        clock.current = clock.current.plusSeconds(15)
+        compose.runOnIdle { vm.setActive(true) }
+        compose.waitUntil(5_000) { vm.uiState.value.elapsedSeconds == 12L * 60 + 20 }
+        compose.onNodeWithTag("session-summary-elapsed").assertTextContains("12:20")
+
+        // 3c. Navegar para fora da tela de execução (Voltar) pausa, exclui 20 min em rascunho e retoma em 12:20.
+        compose.onNodeWithContentDescription("Voltar e salvar").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Retomar sessao").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertNull(draftTimerStore.currentRecord()?.activeSinceMillis)
+        clock.current = clock.current.plusSeconds(20 * 60)
+        compose.onNodeWithText("Retomar sessao").performClick()
+        waitForExercise(ids[0])
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
+        compose.onNodeWithTag("session-summary-elapsed").assertTextContains("12:20")
 
         // 4. Concluir série de TIME atualiza séries concluídas (1/5), mas volume continua "—".
         compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$pranchaSet1-primary"))
@@ -360,7 +384,7 @@ class Sprint14ExecutionExperienceTest {
         compose.onNodeWithTag("session-summary-sets").assertTextContains("2/5")
         compose.onNodeWithTag("session-summary-volume").assertTextContains("0 kg")
 
-        // 6. Concluir 60 kg x 8 (480) + 22,5 kg x 10 (225) atualiza volume ao vivo para "705 kg".
+        // 6. Concluir 60 kg x 8 (480) + 22,5 kg x 10 (225) atualiza Volume Load ao vivo para "705 kg".
         compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$supinoSet2-primary"))
         compose.onNodeWithTag("set-$supinoSet2-primary").performClick()
         compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$elevSet1-primary"))
@@ -371,7 +395,9 @@ class Sprint14ExecutionExperienceTest {
         compose.onNodeWithTag("session-progress-bar").assert(hasContentDescription("4 de 5 séries concluídas"))
         compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-summary-card"))
         compose.onNodeWithTag("session-summary-sets").assertTextContains("4/5")
-        compose.onNodeWithTag("session-summary-volume").assertTextContains("705 kg")
+        compose.onNodeWithTag("session-summary-volume")
+            .assertTextContains("Volume Load")
+            .assertTextContains("705 kg")
     }
 
     @Test
@@ -403,10 +429,12 @@ class Sprint14ExecutionExperienceTest {
             // Remove descanso inicial para capturar primeiro sem RestCard.
             sessions.skipRest(draft.id)
         }
-        clock.current = draft.startedAt.plusSeconds(32 * 60 + 18)
 
         mountSession()
         waitForExercise(ids[0])
+        compose.waitUntil(5_000) { draftTimerStore.currentRecord()?.activeSinceMillis != null }
+        clock.current = clock.current.plusSeconds(32 * 60 + 18)
+        compose.waitUntil(5_000) { vm.uiState.value.elapsedSeconds == 32L * 60 + 18 }
         // Aguarda a animação inicial de abertura da Activity do teste antes da 1ª captura de tela.
         android.os.SystemClock.sleep(800L)
 
