@@ -20,22 +20,34 @@ Cada pessoa é dona de uma área ao longo das sprints. Isso reduz conflitos de m
 
 - **Branch por tarefa:** `feature/<id>-descricao-curta`, por exemplo `feature/S1-05-lista-exercicios`.
 - **Commits:** atômicos, no padrão Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`…), em português.
-- **Pull requests:** Codex prepara a entrega; responsável homologa e realiza o merge manualmente no GitHub, conforme política vigente abaixo. Revisão independente é opcional internamente; verificações técnicas e proteções efetivas continuam obrigatórias.
+- **Pull requests:** o agente prepara a entrega; `git push`, criação/atualização de PR e merge dependem de autorização explícita do responsável, conforme a política vigente abaixo. Revisão independente é opcional internamente; verificações técnicas e proteções efetivas continuam obrigatórias.
 - **Arquivos compartilhados:** mudanças em `domain/` ou em interfaces de repositório são avisadas à equipe antes, porque afetam as três áreas.
 - **Rastreabilidade:** a descrição do PR cita os RFs atendidos.
 
 ### Aprovação e integração de Pull Requests
 
-1. O Codex implementa na branch correspondente, sem incluir alterações fora do escopo autorizado.
-2. Executa os testes automatizados e demais verificações pertinentes, tratando falhas antes da integração.
-3. Cria ou atualiza o PR destinado à `main`, com rastreabilidade e pendências documentadas.
-4. Realiza revisão técnica do diff e apresenta ao responsável um resumo das alterações, resultados dos testes e limitações.
-5. **O responsável realiza a homologação funcional e o merge manualmente no GitHub.** O Codex entrega o PR e o relatório; não executa merge nem habilita auto-merge. Política vigente por decisão expressa do responsável em 25/10/2026.
-6. A integração deve usar merge commit, com CI verde, HEAD conferido e proteções satisfeitas. Não usar force push, desativar proteções ou simular revisões.
-7. Aprovação de planejamento autoriza somente o escopo delegado, não publicação de release. Homologação individual, aprovação coletiva, integração e entrega são registros distintos.
-8. Preservar o resultado efetivo e hash de merge no PR. Sincronização local após integração depende do trabalho solicitado, preservando alterações locais alheias à entrega.
+Política vigente por decisão expressa do responsável em 06/12/2026 (substituindo a regra anterior de 25/10/2026 que restringia o merge exclusivamente ao fluxo manual no GitHub):
 
-Revisão independente continua opcional internamente. Os registros abaixo descrevem autorizações históricas; não autorizam o Codex a integrar novos PRs pela política atual.
+1. O agente implementa na branch correspondente, sem incluir alterações fora do escopo autorizado e preservando alterações locais alheias à entrega.
+2. Executa os testes automatizados e demais verificações pertinentes, tratando falhas antes da integração.
+3. Realiza revisão técnica do diff e apresenta ao responsável um resumo das alterações, resultados dos testes e limitações para homologação funcional.
+4. **Autonomia técnica sob autorização explícita:** o agente tem autonomia técnica para executar `git push`, criar ou atualizar Pull Requests e realizar merges, mas essas operações **dependem de autorização explícita do responsável**:
+   - Aprovar a implementação ou homologar manualmente uma entrega **não** autoriza automaticamente `git push`, abertura/atualização de PR ou merge.
+   - Quando o responsável aprovar a implementação sem especificar o que deseja fazer no GitHub, o agente deve perguntar se estão autorizados o push, a criação/atualização do PR e o merge.
+   - Com autorização explícita para um conjunto de operações, o agente pode executá-las sem pedir nova confirmação a cada comando; quando apenas parte for autorizada, deve executar somente as operações autorizadas.
+   - Sem autorização explícita de merge, o agente não deve executar merge nem habilitar auto-merge.
+5. **Condições obrigatórias para realizar o merge (mesmo com autorização explícita):**
+   - a implementação foi homologada pelo responsável;
+   - os testes e verificações obrigatórios foram executados;
+   - a CI do Pull Request está aprovada, quando aplicável;
+   - não há conflitos de merge nem problemas conhecidos que comprometam a entrega;
+   - a estratégia de merge respeita a convenção do repositório (**merge commit**, sem force push, sem desativar proteções e sem simular revisões);
+   - alterações locais não commitadas e arquivos alheios à entrega são preservados.
+   - Se qualquer condição não for atendida, o processo deve ser interrompido e o problema reportado ao responsável, sem contornar a restrição.
+6. Aprovação de planejamento ou de entrega autoriza somente o escopo delegado, não publicação de release (que exige autorização própria). Homologação individual, aprovação coletiva, integração e entrega são registros distintos.
+7. Preservar o resultado efetivo e o hash de merge no PR. Sincronização local após integração depende do trabalho solicitado, preservando alterações locais alheias à entrega.
+
+Revisão independente continua opcional internamente. Os registros históricos nas seções de sprints anteriores refletem a política vigente à época de cada entrega e são preservados apenas para rastreabilidade.
 
 **Aplicação ao PR #12:** em 24/10/2026, o responsável aprovou expressamente o PR e seu merge, incluindo a atualização desta política na mesma branch. Essa autorização dispensa nova confirmação para esta integração, após a CI do commit atualizado e demais condições técnicas aprovadas. O resultado e o hash de merge são registrados no próprio PR.
 
