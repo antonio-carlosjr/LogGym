@@ -56,6 +56,7 @@ class TimedExerciseFlowTest {
             plans.setActivePlan(id)
             id to plans.addWorkout(id, "Tempo A")
         }
+        val plansVm = retain(PlansViewModel(plans))
         val libraryVm = retain(ExerciseLibraryViewModel(exercises, savedState = androidx.lifecycle.SavedStateHandle()))
         val createVm = retain(ExerciseCreateViewModel(SavedStateHandle(), exercises))
         val editorVm = retain(PlanEditorViewModel(SavedStateHandle(mapOf("planId" to plan)), plans, exercises))
@@ -66,7 +67,12 @@ class TimedExerciseFlowTest {
             var stage by remember { mutableStateOf(0) }
             MaterialTheme {
                 when (stage) {
-                    0 -> ExerciseLibraryScreen(onBack = { stage = 1 }, onCreateExercise = { stage = 4 }, viewModel = libraryVm)
+                    0 -> PlansScreen(
+                        onOpenPlan = { stage = 1 },
+                        onCreateExercise = { stage = 4 },
+                        viewModel = plansVm,
+                        exerciseViewModel = libraryVm,
+                    )
                     1 -> PlanEditorScreen(onBack = {
                         runBlocking { sessions.startSession(workout) }
                         sessionVm = retain(SessionViewModel(sessions, clock))
@@ -77,13 +83,20 @@ class TimedExerciseFlowTest {
                 }
             }
         }
+        compose.onNodeWithTag("plans-subtab-exercises").performClick()
+        compose.waitForIdle()
         click("Novo exercício")
         compose.onNodeWithText("Nome").performTextInput("Prancha S2")
         click("Tempo (segundos)")
         click("Salvar")
         compose.waitUntil(10_000) { runBlocking { exercises.observeAll().first().isNotEmpty() } }
         assertEquals(TrackingType.TIME, runBlocking { exercises.observeAll().first().single().trackingType })
-        compose.onNodeWithContentDescription("Voltar").performClick()
+        compose.onNodeWithTag("plans-subtab-exercises").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Prancha S2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Prancha S2").assertIsDisplayed()
+        compose.onNodeWithTag("plans-subtab-plans").performClick()
+        compose.waitForIdle()
+        click("Plano S2")
         click("Adicionar exercício")
         click("Prancha S2")
         click("Usar padrão (3 × 30 s, 1:30)")

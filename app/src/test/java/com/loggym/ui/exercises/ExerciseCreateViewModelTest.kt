@@ -6,6 +6,7 @@ import com.loggym.MainDispatcherRule
 import com.loggym.awaitFirst
 import com.loggym.data.local.*
 import com.loggym.data.repository.ExerciseRepositoryImpl
+import com.loggym.domain.model.MuscleGroup
 import com.loggym.domain.model.TrackingType
 import com.loggym.domain.repository.*
 import kotlinx.coroutines.test.runTest
@@ -44,5 +45,38 @@ class ExerciseCreateViewModelTest {
         vm.save()
         assertEquals(id, ExerciseCreateViewModel(state, flaky).createdId.value)
         assertEquals(1, repository.observeAll().awaitFirst { list -> list.any { it.name == "Prancha S4" } }.count { it.name == "Prancha S4" })
+    }
+
+    @Test
+    fun `criar exercicio valido persiste grupos musculares e retorna id - RF-13`() = runTest {
+        val repository = ExerciseRepositoryImpl(db, db.exerciseDao())
+        val vm = ExerciseCreateViewModel(SavedStateHandle(), repository)
+
+        vm.update { it.copy(name = "Remada articulada", muscleGroups = setOf(MuscleGroup.BACK)) }
+        vm.save()
+
+        val id = vm.createdId.awaitFirst { it != null }
+        val created = repository.observeAll()
+            .awaitFirst { list -> list.any { it.id == id } }
+            .single { it.id == id }
+        assertTrue(created.isCustom)
+        assertEquals("Remada articulada", created.name)
+        assertEquals(setOf(MuscleGroup.BACK), created.muscleGroups)
+    }
+
+    @Test
+    fun `nome em branco ou duplicado mantem erro no formulario de criacao - RF-14 e RF-132`() = runTest {
+        val repository = ExerciseRepositoryImpl(db, db.exerciseDao())
+        val vm = ExerciseCreateViewModel(SavedStateHandle(), repository)
+
+        vm.update { it.copy(name = "   ") }
+        vm.save()
+        assertEquals(EditorError.BLANK_NAME, vm.editor.awaitFirst { it.error != null }.error)
+        assertNull(vm.createdId.value)
+
+        vm.update { it.copy(name = "stiff") }
+        vm.save()
+        assertEquals(EditorError.DUPLICATE_NAME, vm.editor.awaitFirst { it.error != null }.error)
+        assertNull(vm.createdId.value)
     }
 }

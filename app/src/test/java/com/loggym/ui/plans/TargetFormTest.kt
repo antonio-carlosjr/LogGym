@@ -2,6 +2,7 @@ package com.loggym.ui.plans
 
 import com.loggym.domain.model.ExerciseTarget
 import com.loggym.domain.model.InputRules
+import com.loggym.domain.model.TrackingType
 import com.loggym.ui.util.formatRest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -55,8 +56,21 @@ class TargetFormTest {
     }
 
     @Test
-    fun `campos numericos aceitam so digitos com limite de layout - P8`() {
-        assertEquals("1234", TargetForm.digitsOnly("1a2-3 45"))
+    fun `entradas nao numericas sao rejeitadas pela validacao explicita`() {
+        for (text in listOf("1a", "2-3", "3,5", "1.5", " 4 ")) {
+            assertEquals(invalid(TargetFormError.INVALID_SETS), TargetForm(sets = text, repMin = "8", repMax = "12").validate())
+            assertEquals(invalid(TargetFormError.INVALID_REPS), TargetForm(sets = "3", repMin = text, repMax = "12").validate())
+            assertEquals(invalid(TargetFormError.INVALID_REPS), TargetForm(sets = "3", repMin = "8", repMax = text).validate())
+            assertEquals(
+                invalid(TargetFormError.INVALID_REPS),
+                TargetForm(sets = "3", repetitionMode = RepetitionMode.FIXED, fixedReps = text).validate(),
+            )
+            assertEquals(
+                invalid(TargetFormError.INVALID_DURATION),
+                TargetForm(sets = "3", trackingType = TrackingType.TIME, durationSeconds = text).validate(),
+            )
+            assertEquals(invalid(TargetFormError.INVALID_REST), TargetForm("3", "8", "12", restSeconds = text).validate())
+        }
     }
 
     @Test

@@ -67,18 +67,18 @@ class SessionViewModelTest {
         assertEquals(1, repository.completionCalls)
         assertEquals(SetValues(22.5, 0), repository.checkedValues)
         vm.toggle(10); runCurrent()
-        vm.fieldFocused(10); vm.fieldFocused(11); vm.finishEditing(10); runCurrent()
+        vm.finishEditing(10); runCurrent()
         assertEquals(2, repository.completionCalls)
         assertFalse(repository.draft.value!!.exercises[0].sets[0].isCompleted)
         vm.edit(10) { it.copy(weight = "25") }; vm.finishEditing(10); runCurrent()
         assertEquals(3, repository.completionCalls)
     }
-    @Test fun transferToOtherSeriesKeepsDestinationEditableWhileSourceCommits() = runTest(dispatcher) {
+    @Test fun automaticCompletionLocksOnlySourceSetWhileOtherSetRemainsEditable() = runTest(dispatcher) {
         runCurrent(); preferences.setAutoCompleteEnabled(true); runCurrent()
-        vm.fieldFocused(10); vm.edit(10) { it.copy(weight = "0", reps = "0") }; vm.fieldFocused(10)
+        vm.edit(10) { it.copy(weight = "0", reps = "0") }
         runCurrent(); assertEquals(0, repository.completionCalls)
         val gate = CompletableDeferred<Unit>(); repository.checkGate = gate
-        vm.fieldFocused(11); runCurrent()
+        vm.finishEditing(10); runCurrent()
         assertEquals(setOf(10L), vm.uiState.value.autoCompleting); assertFalse(vm.uiState.value.busy)
         vm.edit(10) { it.copy(weight = "99") }; vm.remove(10)
         assertEquals("0", vm.uiState.value.entries[10L]!!.weight); assertFalse(vm.uiState.value.busy)
@@ -100,10 +100,10 @@ class SessionViewModelTest {
     }
     @Test fun historyAndLifecycleAndBackupOnlySaveValuesWithoutCompleting() = runTest(dispatcher) {
         runCurrent(); preferences.setAutoCompleteEnabled(true); runCurrent()
-        vm.fieldFocused(10); vm.edit(10) { it.copy(weight = "25", reps = "8") }
-        vm.setHistoryOpen(true); vm.finishEditing(10); vm.fieldFocused(11); runCurrent()
+        vm.edit(10) { it.copy(weight = "25", reps = "8") }
+        vm.setHistoryOpen(true); vm.finishEditing(10); runCurrent()
         assertEquals(0, repository.completionCalls)
-        vm.setHistoryOpen(false); vm.fieldFocused(11); runCurrent(); assertEquals(0, repository.completionCalls)
+        vm.setHistoryOpen(false); runCurrent(); assertEquals(0, repository.completionCalls)
         vm.setActive(false); runCurrent()
         persistence.capture { assertEquals(SetValues(25.0, 8), repository.updates[10L]) }
         assertEquals(0, repository.completionCalls)
@@ -409,7 +409,6 @@ class SessionViewModelTest {
         val timer = RestTimer(clock.instant(), clock.instant().plusSeconds(45))
         repository.draft.value = repository.draft.value!!.copy(restTimer = timer); runCurrent()
 
-        vm.fieldFocused(10)
         vm.edit(10) { it.copy(weight = "25", reps = "8") }
         vm.moveExercise(1, 1); runCurrent()
 

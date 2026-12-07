@@ -80,8 +80,5 @@ data class TargetForm(
                 RepetitionMode.FIXED else RepetitionMode.RANGE,
             fixedReps = target.repMax?.toString().orEmpty(),
         )
-
-        /** Mantém só dígitos, até [MAX_DIGITS]. */
-        fun digitsOnly(input: String): String = input.filter(Char::isDigit).take(MAX_DIGITS)
     }
 }

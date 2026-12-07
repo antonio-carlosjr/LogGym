@@ -21,9 +21,9 @@ import com.loggym.ui.util.formatSessionDate
 import com.loggym.ui.util.sessionDurationSeconds
 
 @Composable
-fun HistoryScreen(onBack: () -> Unit, onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = hiltViewModel(), showBack: Boolean = true) {
+fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    Scaffold(topBar = { HistoryTopBar(stringResource(R.string.history_title), onBack, showBack) }) { padding ->
+    Scaffold(topBar = { HistoryTopBar(stringResource(R.string.history_title), showBack = false) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(LogGymSpacing.screen),
             verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
             when {
@@ -48,7 +48,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpenSession: (Long) -> Unit, viewModel: 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HistoryTopBar(title: String, onBack: () -> Unit, showBack: Boolean = true) {
+internal fun HistoryTopBar(title: String, onBack: () -> Unit = {}, showBack: Boolean = true) {
     TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }, navigationIcon = {
         if (showBack) IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))

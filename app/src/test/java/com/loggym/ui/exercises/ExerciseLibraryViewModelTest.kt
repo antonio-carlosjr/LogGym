@@ -57,22 +57,35 @@ class ExerciseLibraryViewModelTest {
     fun tearDown() = database.close()
 
     @Test
-    fun `criar exercicio valido fecha o editor e o exercicio aparece - RF-13`() = runTest {
-        viewModel.openCreate()
-        viewModel.updateEditor { it.copy(name = "Remada articulada", muscleGroups = setOf(MuscleGroup.BACK)) }
+    fun `editar exercicio personalizado fecha o editor e atualiza a biblioteca - RF-15`() = runTest {
+        val id = (repository.createCustom(ExerciseDraft("Remada articulada")) as SaveExerciseResult.Saved).exerciseId
+        val custom = viewModel.allExercises.awaitFirst { list -> list.any { it.id == id } }.single { it.id == id }
+
+        viewModel.openEdit(custom)
+        viewModel.updateEditor {
+            it.copy(
+                name = "Remada unilateral",
+                muscleGroups = setOf(MuscleGroup.BACK),
+                description = "Pegada neutra",
+            )
+        }
         viewModel.saveEditor()
 
         viewModel.dialog.awaitFirst { it == null }
-        val created = viewModel.allExercises
-            .awaitFirst { list -> list.any { it.name == "Remada articulada" } }
-            .single { it.name == "Remada articulada" }
-        assertTrue(created.isCustom)
-        assertEquals(setOf(MuscleGroup.BACK), created.muscleGroups)
+        val updated = viewModel.allExercises
+            .awaitFirst { list -> list.any { it.id == id && it.name == "Remada unilateral" } }
+            .single { it.id == id }
+        assertTrue(updated.isCustom)
+        assertEquals(setOf(MuscleGroup.BACK), updated.muscleGroups)
+        assertEquals("Pegada neutra", updated.description)
     }
 
     @Test
-    fun `nome duplicado mantem o editor aberto com erro - RF-132`() = runTest {
-        viewModel.openCreate()
+    fun `nome duplicado na edicao mantem o editor aberto com erro - RF-132`() = runTest {
+        val id = (repository.createCustom(ExerciseDraft("Remada articulada")) as SaveExerciseResult.Saved).exerciseId
+        val custom = viewModel.allExercises.awaitFirst { list -> list.any { it.id == id } }.single { it.id == id }
+
+        viewModel.openEdit(custom)
         viewModel.updateEditor { it.copy(name = "stiff") }
         viewModel.saveEditor()
 

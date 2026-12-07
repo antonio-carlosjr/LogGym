@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -69,8 +68,6 @@ internal enum class PlansSection { PLANS, EXERCISES }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlansScreen(
-    onBack: () -> Unit,
-    showBack: Boolean = true,
     onOpenPlan: (Long) -> Unit,
     onCreateExercise: () -> Unit = {},
     openPlansSignal: Int = 0,
@@ -117,11 +114,6 @@ fun PlansScreen(
             Column {
                 TopAppBar(
                     title = { Text(resources.getString(R.string.ui_planos)) },
-                    navigationIcon = {
-                        if (showBack) IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = resources.getString(R.string.back))
-                        }
-                    },
                 )
                 PrimaryTabRow(
                     selectedTabIndex = section.ordinal,

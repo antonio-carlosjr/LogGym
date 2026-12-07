@@ -121,8 +121,6 @@ fun LogGymNavHost(
         } }
         composable<PlansRoute> { entry -> RootEntry(entry, locks) {
             PlansScreen(
-                onBack = { select(TopLevelDestination.HOME) },
-                showBack = false,
                 onOpenPlan = { planId -> navController.navigate(PlanEditorRoute(planId)) },
                 onCreateExercise = {
                     if (navController.currentBackStackEntry == entry && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
@@ -133,7 +131,7 @@ fun LogGymNavHost(
             )
         } }
         composable<StatisticsRoute> { entry -> RootEntry(entry, locks) {
-            StatisticsScreen(onBack = { select(TopLevelDestination.HOME) }, showBack = false)
+            StatisticsScreen()
         } }
         composable<PlanEditorRoute> { entry ->
             val route = entry.toRoute<PlanEditorRoute>()
@@ -172,14 +170,13 @@ fun LogGymNavHost(
             SessionScreen(onBack = navigateBack)
         }
         composable<HistoryRoute> { entry -> RootEntry(entry, locks) {
-            HistoryScreen(onBack = { select(TopLevelDestination.HOME) }, showBack = false,
-                onOpenSession = { navController.navigate(HistoryDetailRoute(it)) })
+            HistoryScreen(onOpenSession = { navController.navigate(HistoryDetailRoute(it)) })
         } }
         composable<HistoryDetailRoute> {
             HistoryDetailScreen(onBack = navigateBack)
         }
         composable<SettingsRoute> { entry -> RootEntry(entry, locks) {
-            SettingsScreen(onBack = { select(TopLevelDestination.HOME) }, showBack = false)
+            SettingsScreen()
         } }
     }
     // Composto depois do NavHost: Voltar das raízes salva estado em vez de usar o pop padrão.
