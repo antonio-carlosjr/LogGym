@@ -85,7 +85,8 @@ class Sprint1FlowTest {
             composeRule.onAllNodes(hasTestTag("tab-home") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
-        waitForText("Full Body C")
+        settle()
+        waitForText("Full Body A")
         click("Iniciar")
         waitForText("Voltar e salvar")
 
@@ -100,11 +101,11 @@ class Sprint1FlowTest {
         }
     }
 
-    /** Espera o texto aparecer, rolando as listas quando ele está fora da área visível. */
-    private fun waitForText(text: String) {
+    /** Espera o texto aparecer, rolando as listas apenas quando solicitado. */
+    private fun waitForText(text: String, scroll: Boolean = false) {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.mainClock.advanceTimeByFrame()
-            exists(text) || scrollTo(text)
+            exists(text) || (scroll && scrollTo(text))
         }
     }
 

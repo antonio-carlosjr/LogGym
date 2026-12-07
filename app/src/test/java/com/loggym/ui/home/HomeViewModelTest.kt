@@ -1,0 +1,159 @@
+package com.loggym.ui.home
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.loggym.MainDispatcherRule
+import com.loggym.R
+import com.loggym.awaitFirst
+import com.loggym.data.local.LogGymDatabase
+import com.loggym.data.local.fixedClock
+import com.loggym.data.local.inMemoryDatabase
+import com.loggym.data.repository.ExerciseRepositoryImpl
+import com.loggym.data.repository.PlanRepositoryImpl
+import com.loggym.data.repository.SessionRepositoryImpl
+import com.loggym.domain.logic.SetValues
+import com.loggym.domain.model.ExerciseTarget
+import com.loggym.domain.model.TrackingType
+import com.loggym.domain.model.UserSettings
+import com.loggym.domain.repository.ExerciseDraft
+import com.loggym.domain.repository.SaveExerciseResult
+import com.loggym.domain.repository.UserPreferencesRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.Duration
+
+@RunWith(AndroidJUnit4::class)
+class HomeViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private lateinit var database: LogGymDatabase
+    private lateinit var plans: PlanRepositoryImpl
+    private lateinit var exercises: ExerciseRepositoryImpl
+    private lateinit var sessions: SessionRepositoryImpl
+    private lateinit var viewModel: HomeViewModel
+
+    @Before
+    fun setUp() {
+        database = inMemoryDatabase()
+        plans = PlanRepositoryImpl(database, database.planDao(), database.exerciseDao(), fixedClock)
+        exercises = ExerciseRepositoryImpl(database, database.exerciseDao())
+        sessions = SessionRepositoryImpl(database, database.sessionDao(), database.planDao(), fixedClock, FakePreferences())
+        viewModel = HomeViewModel(plans, sessions)
+    }
+
+    @After
+    fun tearDown() = database.close()
+
+    @Test
+    fun `plano ativo expoe exercicios na ordem de position com prescricoes distintas`() = runTest {
+        val planId = plans.createPlan("Push Pull")
+        plans.setActivePlan(planId)
+        val workoutId = plans.addWorkout(planId, "Push")
+        val first = (exercises.createCustom(ExerciseDraft("Supino reto B")) as SaveExerciseResult.Saved).exerciseId
+        val second = (exercises.createCustom(ExerciseDraft("Desenvolvimento B")) as SaveExerciseResult.Saved).exerciseId
+        val timed = (exercises.createCustom(ExerciseDraft("Prancha B", trackingType = TrackingType.TIME)) as SaveExerciseResult.Saved).exerciseId
+
+        val we1 = plans.addExerciseToWorkout(workoutId, first, ExerciseTarget.Repetitions(3, 8, 12, Duration.ofSeconds(90)))
+        val we2 = plans.addExerciseToWorkout(workoutId, second, ExerciseTarget.Repetitions(4, 10, 10, Duration.ofSeconds(60)))
+        val we3 = plans.addExerciseToWorkout(workoutId, timed, ExerciseTarget.Timed(3, 45, Duration.ofSeconds(45)))
+        plans.reorderWorkoutExercises(listOf(we3, we1, we2))
+
+        val loaded = viewModel.uiState.awaitFirst { it.activePlan?.workouts?.firstOrNull()?.exercises?.size == 3 }
+        val items = loaded.activePlan!!.workouts.single().exercises
+        assertEquals(listOf("Prancha B", "Supino reto B", "Desenvolvimento B"), items.map { it.exercise.name })
+        assertEquals(listOf(0, 1, 2), items.map { it.position })
+        assertEquals(ExerciseTarget.Timed(3, 45, Duration.ofSeconds(45)), items[0].target)
+        assertEquals(ExerciseTarget.Repetitions(3, 8, 12, Duration.ofSeconds(90)), items[1].target)
+        assertEquals(ExerciseTarget.Repetitions(4, 10, 10, Duration.ofSeconds(60)), items[2].target)
+    }
+
+    @Test
+    fun `iniciar expoe sourceWorkoutId bloqueia segundo rascunho e descartar libera novo inicio`() = runTest {
+        val planId = plans.createPlan("AB")
+        plans.setActivePlan(planId)
+        val pushId = plans.addWorkout(planId, "Push")
+        val pullId = plans.addWorkout(planId, "Pull")
+        val ex1 = (exercises.createCustom(ExerciseDraft("Supino B2")) as SaveExerciseResult.Saved).exerciseId
+        val ex2 = (exercises.createCustom(ExerciseDraft("Remada B2")) as SaveExerciseResult.Saved).exerciseId
+        plans.addExerciseToWorkout(pushId, ex1, ExerciseTarget.Repetitions(3, 8, 12, Duration.ofSeconds(90)))
+        plans.addExerciseToWorkout(pullId, ex2, ExerciseTarget.Repetitions(3, 8, 12, Duration.ofSeconds(90)))
+
+        var openedCount = 0
+        viewModel.startWorkout(pushId) { openedCount++ }
+        val withDraft = viewModel.uiState.awaitFirst { it.draft != null && !it.isBusy }
+        assertEquals(1, openedCount)
+        assertEquals(pushId, withDraft.draft!!.sourceWorkoutId)
+        assertEquals("Push", withDraft.draft.workoutName)
+
+        // RF-63/64: não pode iniciar outra divisão com rascunho ativo.
+        viewModel.startWorkout(pullId) { openedCount++ }
+        val blocked = viewModel.uiState.awaitFirst { it.message == R.string.draft_exists_warning && !it.isBusy }
+        assertEquals(1, openedCount)
+        assertEquals(pushId, blocked.draft!!.sourceWorkoutId)
+        viewModel.onMessageShown()
+
+        // Descartar libera iniciar outra divisão.
+        viewModel.discardDraft(blocked.draft.id)
+        val afterDiscard = viewModel.uiState.awaitFirst { !it.isLoading && it.draft == null && !it.isBusy }
+        assertNull(afterDiscard.draft)
+
+        viewModel.startWorkout(pullId) { openedCount++ }
+        val pullDraft = viewModel.uiState.awaitFirst {
+            it.draft?.sourceWorkoutId == pullId && !it.isBusy
+        }
+        assertEquals(2, openedCount)
+        assertEquals("Pull", pullDraft.draft!!.workoutName)
+    }
+
+    @Test
+    fun `editar plano ou divisao nao altera snapshot do rascunho nem do historico`() = runTest {
+        val planId = plans.createPlan("Original")
+        plans.setActivePlan(planId)
+        val workoutId = plans.addWorkout(planId, "Treino A")
+        val exId = (exercises.createCustom(ExerciseDraft("Agachamento B3")) as SaveExerciseResult.Saved).exerciseId
+        plans.addExerciseToWorkout(workoutId, exId, ExerciseTarget.Repetitions(3, 8, 12, Duration.ofSeconds(90)))
+
+        // Cria uma sessão concluída no histórico e um rascunho ativo.
+        sessions.startSession(workoutId)
+        val firstDraft = sessions.observeDraft().first()!!
+        sessions.saveSetAndSetCompleted(firstDraft.exercises.single().sets.first().id, SetValues(60.0, 10), true)
+        sessions.finishSession(firstDraft.id)
+
+        sessions.startSession(workoutId)
+        val activeDraftBefore = viewModel.uiState.awaitFirst { it.draft != null }.draft!!
+        val historyBefore = sessions.observeSession(firstDraft.id).first()!!
+
+        // Edita plano e divisão (mesma operação disparada pelo atalho de edição na Home).
+        plans.renamePlan(planId, "Renomeado")
+        plans.renameWorkout(workoutId, "Treino A Editado")
+
+        val stateAfter = viewModel.uiState.awaitFirst {
+            it.activePlan?.name == "Renomeado" && it.activePlan.workouts.single().name == "Treino A Editado"
+        }
+        assertEquals(activeDraftBefore, stateAfter.draft)
+        assertEquals("Original", stateAfter.draft!!.planName)
+        assertEquals("Treino A", stateAfter.draft.workoutName)
+        assertEquals(historyBefore, sessions.observeSession(firstDraft.id).first())
+        assertTrue(stateAfter.draft.sourceWorkoutId == workoutId)
+    }
+
+    private class FakePreferences : UserPreferencesRepository {
+        override val onboardingCompleted: Flow<Boolean> = MutableStateFlow(true)
+        override val settings: Flow<UserSettings> = MutableStateFlow(UserSettings())
+        override suspend fun setOnboardingCompleted() = Unit
+        override suspend fun setThemeMode(mode: com.loggym.domain.model.ThemeMode) = Unit
+        override suspend fun setPrefillEnabled(enabled: Boolean) = Unit
+        override suspend fun setAutoCompleteEnabled(enabled: Boolean) = Unit
+    }
+}
