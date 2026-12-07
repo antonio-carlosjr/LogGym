@@ -15,7 +15,7 @@ data object PlansRoute
 data object StatisticsRoute
 
 @Serializable
-data class PlanEditorRoute(val planId: Long)
+data class PlanEditorRoute(val planId: Long, val focusWorkoutId: Long? = null)
 
 @Serializable
 data object SessionRoute
