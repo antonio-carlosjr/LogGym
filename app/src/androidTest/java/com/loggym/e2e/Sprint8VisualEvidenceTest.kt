@@ -132,9 +132,4 @@ class Sprint8VisualEvidenceTest {
         compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
         compose.waitForIdle()
     }
-    private fun typeIn(description: String, value: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(description).performTextInput(value)
-        compose.waitForIdle()
-    }
 }

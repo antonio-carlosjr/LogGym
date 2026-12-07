@@ -5,10 +5,6 @@ import java.time.Duration
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
-
-fun Instant.formatTime(): String = timeFormatter.format(this)
-
 sealed interface DraftStartDisplay {
     data class Today(val time: String) : DraftStartDisplay
     data class Yesterday(val time: String) : DraftStartDisplay
