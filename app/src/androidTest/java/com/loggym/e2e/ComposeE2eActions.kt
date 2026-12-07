@@ -1,7 +1,20 @@
 package com.loggym.e2e
 
+import android.accessibilityservice.AccessibilityService
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.ViewTreeObserver
+import android.view.accessibility.AccessibilityEvent
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 internal fun textOrDescription(text: String): SemanticsMatcher =
     hasText(text) or hasContentDescription(text)
@@ -64,5 +77,149 @@ internal fun ComposeTestRule.openSetTile(index: Int, exercise: String) {
 internal fun ComposeTestRule.typeInField(description: String, value: String) {
     waitUntil(5_000) { onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
     onNodeWithContentDescription(description).performTextInput(value)
+    waitForIdle()
+}
+
+private fun isResumedAndFocused(activity: ComponentActivity): Boolean {
+    var ready = false
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        ready = activity.lifecycle.currentState == Lifecycle.State.RESUMED && activity.hasWindowFocus()
+    }
+    return ready
+}
+
+private fun awaitResumedAndWindowFocused(activity: ComponentActivity, timeoutMillis: Long): Boolean {
+    val latch = CountDownLatch(1)
+    fun checkNow() {
+        if (activity.lifecycle.currentState == Lifecycle.State.RESUMED && activity.hasWindowFocus()) {
+            latch.countDown()
+        }
+    }
+    val lifecycleObserver = LifecycleEventObserver { _, _ -> checkNow() }
+    val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+        if (hasFocus) checkNow()
+    }
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.runOnMainSync {
+        checkNow()
+        if (latch.count > 0) {
+            activity.lifecycle.addObserver(lifecycleObserver)
+            activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        }
+    }
+    return try {
+        latch.await(timeoutMillis.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+    } finally {
+        instrumentation.runOnMainSync {
+            activity.lifecycle.removeObserver(lifecycleObserver)
+            val vto = activity.window.decorView.viewTreeObserver
+            if (vto.isAlive) vto.removeOnWindowFocusChangeListener(focusListener)
+        }
+    }
+}
+
+/**
+ * Aguarda o fechamento de diálogos Compose e a devolução efetiva do foco de janela à Activity
+ * antes de despachar eventos de tecla via Instrumentation (evitando descarte pelo InputDispatcher).
+ */
+internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>.awaitDialogsClosedAndWindowFocused(
+    timeoutMillis: Long = 15_000,
+) {
+    val deadline = SystemClock.uptimeMillis() + timeoutMillis
+    waitForIdle()
+    waitUntil(timeoutMillis) {
+        onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
+    }
+    val remaining = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(1L)
+    if (!awaitResumedAndWindowFocused(activity, remaining)) {
+        throw AssertionError("Activity não retomou o foco de janela em ${timeoutMillis}ms após fechar diálogo.")
+    }
+    waitForIdle()
+}
+
+/**
+ * Envia o evento real de sistema KEYCODE_BACK somente após qualquer diálogo em fechamento
+ * devolver o foco de janela à Activity hospedeira.
+ */
+internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>.pressBackWhenWindowFocused(
+    timeoutMillis: Long = 15_000,
+) {
+    awaitDialogsClosedAndWindowFocused(timeoutMillis)
+    InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    waitForIdle()
+}
+
+/**
+ * Aguarda uma Activity externa (como o seletor SAF DocumentsUI) assumir o primeiro plano,
+ * cancela-a com a ação global Voltar do sistema e aguarda a Activity hospedeira retornar a
+ * RESUMED com foco efetivo de janela.
+ */
+internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>.cancelExternalActivityAndAwaitReturn(
+    host: ComponentActivity = activity,
+    timeoutMillis: Long = 20_000,
+) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val uiAutomation = instrumentation.uiAutomation
+    val appPackage = instrumentation.targetContext.packageName
+    val deadline = SystemClock.uptimeMillis() + timeoutMillis
+
+    fun remainingMillis(): Long = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+    fun activePackage(): String? =
+        runCatching { uiAutomation.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+
+    fun isExternalWindowActive(): Boolean {
+        val pkg = activePackage()
+        return pkg != null && pkg != appPackage
+    }
+
+    // 1. Aguarda a Activity externa assumir a janela ativa via eventos de acessibilidade do sistema.
+    // Enquanto a Activity hospedeira ainda está RESUMED, bombeia o Compose para que LaunchedEffects
+    // pendentes (como o lançamento do seletor SAF) executem.
+    while (!isExternalWindowActive() && remainingMillis() > 0L) {
+        if (host.lifecycle.currentState == Lifecycle.State.RESUMED) {
+            runCatching { waitForIdle() }
+            if (isExternalWindowActive()) break
+        }
+        runCatching {
+            uiAutomation.executeAndWaitForEvent(
+                {},
+                { event ->
+                    val pkg = event.packageName?.toString() ?: activePackage()
+                    pkg != null && pkg != appPackage &&
+                        (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+                },
+                minOf(remainingMillis(), 1_000L),
+            )
+        }
+    }
+    if (!isExternalWindowActive()) {
+        throw AssertionError(
+            "Activity externa não assumiu o primeiro plano em ${timeoutMillis}ms " +
+                "(pkg=${activePackage()}, state=${host.lifecycle.currentState}).",
+        )
+    }
+
+    // 2. Aguarda a janela externa estabilizar antes de acionar Voltar.
+    runCatching { uiAutomation.waitForIdle(250, minOf(remainingMillis(), 2_000L).coerceAtLeast(250L)) }
+
+    // 3. Cancela a Activity externa via GLOBAL_ACTION_BACK (até 3 tentativas caso haja IME ou subpainel).
+    var attempts = 0
+    while (attempts < 3 && !isResumedAndFocused(host) && remainingMillis() > 0L) {
+        attempts++
+        uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        val stepTimeout = minOf(remainingMillis(), 4_000L)
+        if (stepTimeout > 0L && awaitResumedAndWindowFocused(host, stepTimeout)) {
+            break
+        }
+        runCatching { uiAutomation.waitForIdle(150, minOf(remainingMillis(), 1_000L).coerceAtLeast(150L)) }
+    }
+
+    if (!isResumedAndFocused(host)) {
+        throw AssertionError(
+            "Activity do aplicativo não retomou o foco após cancelar a Activity externa " +
+                "(attempts=$attempts, pkg=${activePackage()}, state=${host.lifecycle.currentState}).",
+        )
+    }
     waitForIdle()
 }

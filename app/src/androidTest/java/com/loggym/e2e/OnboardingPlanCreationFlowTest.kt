@@ -76,7 +76,7 @@ class OnboardingPlanCreationFlowTest {
         assertAbsent("Editar")
         assertAbsent("Excluir")
         click("Fechar")
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        composeRule.pressBackWhenWindowFocused()
         // Primeiro Voltar pode apenas fechar o IME da busca; a aba é o retorno explícito à raiz.
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodes(hasTestTag("tab-home") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -104,9 +104,9 @@ class OnboardingPlanCreationFlowTest {
         waitFor("3 × 8–12 · 1:30")
 
         // Home: inicia o treino da divisão criada (RF-58).
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        composeRule.pressBackWhenWindowFocused()
         waitFor("Usar um plano pronto")
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        composeRule.pressBackWhenWindowFocused()
         waitFor("Meu ABC")
         click("Iniciar")
 

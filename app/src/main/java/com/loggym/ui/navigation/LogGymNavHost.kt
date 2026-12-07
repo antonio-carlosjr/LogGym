@@ -98,7 +98,7 @@ fun LogGymNavHost(
                 onPlanSelected = goHome,
                 onCreateCustomPlan = {
                     goHome()
-                    navController.navigate(PlansRoute)
+                    navController.selectRoot(TopLevelDestination.PLANS)
                 },
                 onSkip = goHome,
             )

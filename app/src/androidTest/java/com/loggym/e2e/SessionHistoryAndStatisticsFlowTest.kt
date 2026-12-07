@@ -37,7 +37,10 @@ class SessionHistoryAndStatisticsFlowTest {
 
     @Test fun onboardingMixedPartialSessionHistoryAndReadOnlyDetail() {
         click("Criar plano personalizado")
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("root-navigation").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.pressBackWhenWindowFocused()
+        compose.onNodeWithTag("tab-home").assertIsSelected()
         click("Estatísticas")
         waitFor("Finalize um treino para acompanhar suas estatísticas.")
         // RF-169: sem sessões finalizadas, o resumo não exibe zeros no lugar do estado vazio.
@@ -45,7 +48,8 @@ class SessionHistoryAndStatisticsFlowTest {
         click("Histórico")
         waitFor("Você ainda não finalizou nenhum treino.")
         assertTrue(compose.onAllNodesWithTag("history-summary").fetchSemanticsNodes().isEmpty())
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.pressBackWhenWindowFocused()
+        compose.onNodeWithTag("tab-home").assertIsSelected()
         click("Planos")
         click("Novo plano")
         type("Meu plano S3")
@@ -64,8 +68,12 @@ class SessionHistoryAndStatisticsFlowTest {
         click("Prancha S3")
         click("Usar padrão (3 × 30 s, 1:30)")
         click("Salvar")
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        waitFor("3 × 30 s · 1:30")
+        compose.pressBackWhenWindowFocused()
+        waitFor("Usar um plano pronto")
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.pressBackWhenWindowFocused()
+        compose.onNodeWithTag("tab-home").assertIsSelected()
         click("Iniciar")
         openSet(1, "Agachamento livre")
         typeIn("Carga da série 1, em kg", "0"); typeIn("Repetições da série 1", "0")
