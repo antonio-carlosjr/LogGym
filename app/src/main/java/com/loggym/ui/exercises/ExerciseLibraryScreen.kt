@@ -3,8 +3,6 @@ package com.loggym.ui.exercises
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-import com.loggym.ui.navigation.RootNavigationLock
-
 import com.loggym.ui.components.LoadError
 import com.loggym.ui.components.OperationError
 import com.loggym.R
@@ -21,39 +19,28 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.loggym.ui.theme.LogGymSpacing
 import com.loggym.ui.components.LoadingState
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.loggym.domain.model.TrackingType
 import com.loggym.domain.model.Exercise
@@ -61,52 +48,6 @@ import com.loggym.domain.model.InputRules
 import com.loggym.domain.model.MuscleGroup
 import com.loggym.ui.components.label
 import com.loggym.ui.components.labels
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ExerciseLibraryScreen(
-    onBack: () -> Unit,
-    onCreateExercise: () -> Unit,
-    showBack: Boolean = true,
-    viewModel: ExerciseLibraryViewModel = hiltViewModel(),
-) {
-    val resources = LocalResources.current
-    val operationFailed by viewModel.operationFailed.collectAsStateWithLifecycle()
-    val dialog by viewModel.dialog.collectAsStateWithLifecycle()
-    val busy by viewModel.busy.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
-    RootNavigationLock(busy || dialog != null || operationFailed)
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(resources.getString(R.string.ui_exercicios)) },
-                navigationIcon = {
-                    if (showBack) IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = resources.getString(R.string.back))
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onCreateExercise,
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(resources.getString(R.string.ui_novo_exercicio)) },
-                // O FAB estendido limpa a semântica do rótulo; sem isto o leitor de tela não anuncia a ação.
-                modifier = Modifier.semantics { contentDescription = resources.getString(R.string.ui_novo_exercicio) },
-            )
-        },
-    ) { padding ->
-        ExerciseLibraryContent(
-            viewModel = viewModel,
-            listState = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        )
-    }
-}
 
 /** Conteúdo reutilizável da biblioteca sem Scaffold próprio, para composição na aba Planos | Exercícios. */
 @Composable
@@ -284,7 +225,7 @@ private fun ExerciseEditorDialog(
     val resources = LocalResources.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (editor.editingId == null) resources.getString(R.string.ui_novo_exercicio) else resources.getString(R.string.ui_editar_exercicio)) },
+        title = { Text(resources.getString(R.string.ui_editar_exercicio)) },
         text = {
             ExerciseEditorFields(editor, onChange)
         },

@@ -34,7 +34,7 @@ import javax.inject.Inject
  */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint13HomeRedesignTest {
+class HomeScreenTest {
 
     @get:Rule(order = 0)
     val hilt = HiltAndroidRule(this)
@@ -432,30 +432,12 @@ class Sprint13HomeRedesignTest {
         compose.waitForIdle()
     }
 
-    private fun matching(text: String) = hasText(text) or hasContentDescription(text)
-
-    private fun scrollTo(text: String) {
-        val lists = compose.onAllNodes(hasScrollAction())
-        repeat(lists.fetchSemanticsNodes().size) { i -> runCatching { lists[i].performScrollToNode(matching(text)) } }
-    }
-
     private fun scrollToTag(tag: String) {
         val lists = compose.onAllNodes(hasScrollAction())
         repeat(lists.fetchSemanticsNodes().size) { i -> runCatching { lists[i].performScrollToNode(hasTestTag(tag)) } }
     }
 
-    private fun waitFor(text: String) {
-        compose.waitUntil(15_000) {
-            if (compose.onAllNodes(matching(text)).fetchSemanticsNodes().isEmpty()) scrollTo(text)
-            compose.onAllNodes(matching(text)).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+    private fun waitFor(text: String) = compose.waitForNode(text)
 
-    private fun click(text: String) {
-        waitFor(text)
-        val node = compose.onAllNodes(matching(text) and hasClickAction() and isEnabled() and !hasSetTextAction()).onFirst()
-        runCatching { node.performScrollTo() }
-        node.assertIsDisplayed().performClick()
-        compose.waitForIdle()
-    }
+    private fun click(text: String) = compose.clickNode(text)
 }

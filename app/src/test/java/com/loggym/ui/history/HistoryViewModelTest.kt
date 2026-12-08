@@ -1,10 +1,8 @@
 package com.loggym.ui.history
 
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import com.loggym.MainDispatcherRule
+import com.loggym.TestViewModelStore
 import com.loggym.awaitFirst
 import com.loggym.domain.logic.SetValues
 import com.loggym.domain.model.*
@@ -18,16 +16,13 @@ import java.time.Instant
 
 class HistoryViewModelTest {
     @get:Rule val main = MainDispatcherRule()
-    private val models = ViewModelStore()
+    private val models = TestViewModelStore()
     private val repository = FakeRepository()
-    private fun <T : ViewModel> retain(model: T): T = ViewModelProvider(models, object : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST") override fun <R : ViewModel> create(modelClass: Class<R>): R = model as R
-    })[model.javaClass]
     @After fun close() { models.clear() }
 
     @Test fun emptyHistoryAndRetryAfterLoadFailure() = runTest {
         repository.fail = true
-        val vm = retain(HistoryViewModel(repository))
+        val vm = models.retain(HistoryViewModel(repository))
         assertTrue(vm.uiState.awaitFirst { it.failed }.sessions.isEmpty())
         repository.fail = false
         vm.retry()
@@ -38,7 +33,7 @@ class HistoryViewModelTest {
     }
 
     @Test fun detailHidesMissingAndDraftSessionsAndExposesCompletedSnapshot() = runTest {
-        val vm = retain(HistoryDetailViewModel(SavedStateHandle(mapOf("sessionId" to 7L)), repository))
+        val vm = models.retain(HistoryDetailViewModel(SavedStateHandle(mapOf("sessionId" to 7L)), repository))
         assertNull(vm.uiState.awaitFirst { !it.isLoading }.session)
         val draft = Session(7, SessionStatus.DRAFT, "Plano antigo", "A antiga", Instant.EPOCH, null, null, emptyList())
         repository.session.value = draft
@@ -52,7 +47,7 @@ class HistoryViewModelTest {
 
     @Test fun detailCanRetryWithoutExposingAnErrorAsMissingData() = runTest {
         repository.fail = true
-        val vm = retain(HistoryDetailViewModel(SavedStateHandle(mapOf("sessionId" to 7L)), repository))
+        val vm = models.retain(HistoryDetailViewModel(SavedStateHandle(mapOf("sessionId" to 7L)), repository))
         assertTrue(vm.uiState.awaitFirst { it.failed }.failed)
         repository.fail = false
         vm.retry()

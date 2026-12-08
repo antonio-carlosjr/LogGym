@@ -8,15 +8,12 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.loggym.ui.theme.LogGymSpacing
 import com.loggym.ui.components.LoadingState
@@ -29,7 +26,7 @@ import com.loggym.ui.components.OperationError
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, showBack: Boolean = true, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val failed by viewModel.operationFailed.collectAsStateWithLifecycle()
@@ -37,9 +34,7 @@ fun SettingsScreen(onBack: () -> Unit, showBack: Boolean = true, viewModel: Sett
     var backupLocked by remember { mutableStateOf(false) }
     val blocked = busy || backup.busy || backup.step in setOf(com.loggym.domain.backup.BackupStep.PREVIEW, com.loggym.domain.backup.BackupStep.DESTINATION)
     RootNavigationLock(blocked || backupLocked || failed)
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings_title)) }, navigationIcon = {
-        if (showBack) IconButton(onClick = onBack, enabled = !blocked) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
-    }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings_title)) }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
             if (failed) OperationError(viewModel::dismissError)

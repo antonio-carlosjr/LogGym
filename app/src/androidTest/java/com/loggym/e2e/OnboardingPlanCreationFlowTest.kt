@@ -41,7 +41,7 @@ import javax.inject.Inject
  */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint1DefinitionOfDoneTest {
+class OnboardingPlanCreationFlowTest {
 
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
@@ -76,7 +76,7 @@ class Sprint1DefinitionOfDoneTest {
         assertAbsent("Editar")
         assertAbsent("Excluir")
         click("Fechar")
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        composeRule.pressBackWhenWindowFocused()
         // Primeiro Voltar pode apenas fechar o IME da busca; a aba é o retorno explícito à raiz.
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodes(hasTestTag("tab-home") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -104,9 +104,9 @@ class Sprint1DefinitionOfDoneTest {
         waitFor("3 × 8–12 · 1:30")
 
         // Home: inicia o treino da divisão criada (RF-58).
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        composeRule.pressBackWhenWindowFocused()
         waitFor("Usar um plano pronto")
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        composeRule.pressBackWhenWindowFocused()
         waitFor("Meu ABC")
         click("Iniciar")
 
@@ -120,32 +120,9 @@ class Sprint1DefinitionOfDoneTest {
     }
 
     /** Texto visível ou descrição de acessibilidade (ícones e FABs). */
-    private fun matching(text: String) = hasText(text) or hasContentDescription(text)
+    private fun waitFor(text: String) = composeRule.waitForNode(text)
 
-    private fun exists(text: String) = composeRule.onAllNodes(matching(text)).fetchSemanticsNodes().isNotEmpty()
-
-    /** Espera o elemento aparecer, rolando as listas quando ele está fora da área visível. */
-    private fun waitFor(text: String) {
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            exists(text) || run {
-                val scrollables = composeRule.onAllNodes(hasScrollAction())
-                repeat(scrollables.fetchSemanticsNodes().size) { index ->
-                    runCatching { scrollables[index].performScrollToNode(matching(text)) }
-                }
-                exists(text)
-            }
-        }
-    }
-
-    private fun click(text: String) {
-        waitFor(text)
-        val target = matching(text) and hasClickAction() and isEnabled() and !hasSetTextAction()
-        composeRule.waitUntil(15_000) { composeRule.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }
-        val node = composeRule.onAllNodes(target).onFirst()
-        runCatching { node.performScrollTo() }
-        node.assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-    }
+    private fun click(text: String) = composeRule.clickNode(text)
 
     private fun typeInto(text: String) {
         composeRule.waitUntil(timeoutMillis = 15_000) {

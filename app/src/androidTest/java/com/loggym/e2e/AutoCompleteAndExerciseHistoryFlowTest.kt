@@ -20,7 +20,7 @@ import javax.inject.Inject
 
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint6FlowTest {
+class AutoCompleteAndExerciseHistoryFlowTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
     @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
     @Inject lateinit var plans: PlanRepository
@@ -97,15 +97,7 @@ class Sprint6FlowTest {
         waitFor("Duração: 46 s")
         compose.onNodeWithText("Carga: 0 kg").assertExists()
     }
-    /** S11: a parte inferior do bloco sempre abre a folha de edição da série. */
-    private fun openSet(index: Int, exercise: String) {
-        val label = "Editar série $index de $exercise"
-        waitFor(label)
-        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
-        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
-        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
-        compose.waitForIdle()
-    }
+    private fun openSet(index: Int, exercise: String) = compose.openSetTile(index, exercise)
     private fun awaitCount(count: Int) { compose.waitUntil(10000) { draft().completedSetCount == count } }
     private fun field(label: String, index: Int): SemanticsNodeInteraction {
         val suffix = when (label) { "Carga (kg)" -> "weight"; "Repetições" -> "reps"; else -> "duration" }
@@ -114,19 +106,10 @@ class Sprint6FlowTest {
         compose.waitUntil(5000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
         return compose.onNodeWithTag(tag)
     }
-    private fun match(text: String) = hasText(text) or hasContentDescription(text)
-    private fun waitFor(text: String) {
-        compose.waitUntil(15000) {
-            if (compose.onAllNodes(match(text)).fetchSemanticsNodes().isEmpty()) {
-                val scrolls = compose.onAllNodes(hasScrollAction())
-                repeat(scrolls.fetchSemanticsNodes().size) { index -> runCatching { scrolls[index].performScrollToNode(match(text)) } }
-            }
-            compose.onAllNodes(match(text)).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+    private fun waitFor(text: String) = compose.waitForNode(text)
     private fun click(text: String) {
         waitFor(text)
-        val node = compose.onAllNodes(match(text) and hasClickAction() and isEnabled()).onFirst()
+        val node = compose.onAllNodes(textOrDescription(text) and hasClickAction() and isEnabled()).onFirst()
         runCatching { node.performScrollTo() }; node.performClick(); compose.waitForIdle()
     }
 }

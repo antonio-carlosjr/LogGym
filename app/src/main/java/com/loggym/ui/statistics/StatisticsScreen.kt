@@ -2,8 +2,6 @@ package com.loggym.ui.statistics
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,14 +15,11 @@ import com.loggym.R
 import com.loggym.ui.components.EmptyState
 import com.loggym.ui.components.LoadError
 import com.loggym.ui.components.LoadingState
-import com.loggym.ui.history.HistorySummary
 import com.loggym.ui.theme.LogGymSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatisticsScreen(
-    onBack: () -> Unit,
-    showBack: Boolean = true,
     viewModel: StatisticsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -32,11 +27,6 @@ fun StatisticsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.statistics_title), Modifier.semantics { heading() }) },
-                navigationIcon = {
-                    if (showBack) IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
             )
         },
     ) { padding ->

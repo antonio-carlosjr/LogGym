@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class ExerciseLibraryUiState(
@@ -95,11 +94,6 @@ class ExerciseLibraryViewModel @Inject constructor(
         _dialog.value = ExerciseDialog.Details(exercise.id)
     }
 
-    /** RF-13. */
-    fun openCreate() {
-        _dialog.value = ExerciseDialog.Editor(editingId = null)
-    }
-
     /** RF-15/RF-18: só personalizados chegam aqui. */
     fun openEdit(exercise: Exercise) {
         if (!exercise.isCustom) return
@@ -120,11 +114,10 @@ class ExerciseLibraryViewModel @Inject constructor(
 
     fun saveEditor() {
         val editor = _dialog.value as? ExerciseDialog.Editor ?: return
+        val editingId = editor.editingId ?: return
         operations.launch {
             val draft = ExerciseDraft(editor.name, editor.muscleGroups, editor.description, editor.trackingType)
-            val result = editor.editingId
-                ?.let { repository.updateCustom(it, draft) }
-                ?: repository.createCustom(draft)
+            val result = repository.updateCustom(editingId, draft)
             if (result is SaveExerciseResult.Saved) _dialog.value = null
             else result.editorError()?.let(::setEditorError)
         }

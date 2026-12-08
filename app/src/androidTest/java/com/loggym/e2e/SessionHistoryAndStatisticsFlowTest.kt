@@ -21,7 +21,7 @@ import javax.inject.Inject
 /** Fluxo real de navegação e Room: prescrever, executar parcialmente e consultar snapshots. */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint3FlowTest {
+class SessionHistoryAndStatisticsFlowTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
     @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
     @Inject lateinit var exercises: ExerciseRepository
@@ -37,7 +37,10 @@ class Sprint3FlowTest {
 
     @Test fun onboardingMixedPartialSessionHistoryAndReadOnlyDetail() {
         click("Criar plano personalizado")
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("root-navigation").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.pressBackWhenWindowFocused()
+        compose.onNodeWithTag("tab-home").assertIsSelected()
         click("Estatísticas")
         waitFor("Finalize um treino para acompanhar suas estatísticas.")
         // RF-169: sem sessões finalizadas, o resumo não exibe zeros no lugar do estado vazio.
@@ -45,7 +48,8 @@ class Sprint3FlowTest {
         click("Histórico")
         waitFor("Você ainda não finalizou nenhum treino.")
         assertTrue(compose.onAllNodesWithTag("history-summary").fetchSemanticsNodes().isEmpty())
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.pressBackWhenWindowFocused()
+        compose.onNodeWithTag("tab-home").assertIsSelected()
         click("Planos")
         click("Novo plano")
         type("Meu plano S3")
@@ -64,8 +68,12 @@ class Sprint3FlowTest {
         click("Prancha S3")
         click("Usar padrão (3 × 30 s, 1:30)")
         click("Salvar")
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        waitFor("3 × 30 s · 1:30")
+        compose.pressBackWhenWindowFocused()
+        waitFor("Usar um plano pronto")
+        compose.onNodeWithTag("tab-plans").assertIsSelected()
+        compose.pressBackWhenWindowFocused()
+        compose.onNodeWithTag("tab-home").assertIsSelected()
         click("Iniciar")
         openSet(1, "Agachamento livre")
         typeIn("Carga da série 1, em kg", "0"); typeIn("Repetições da série 1", "0")
@@ -113,41 +121,9 @@ class Sprint3FlowTest {
         }
     }
 
-    private fun matching(text: String) = hasText(text) or hasContentDescription(text)
-    private fun exists(text: String) = compose.onAllNodes(matching(text)).fetchSemanticsNodes().isNotEmpty()
-    private fun waitFor(text: String) {
-        compose.waitUntil(15_000) {
-            exists(text) || run {
-                val scrollables = compose.onAllNodes(hasScrollAction())
-                repeat(scrollables.fetchSemanticsNodes().size) { index ->
-                    runCatching { scrollables[index].performScrollToNode(matching(text)) }
-                }
-                exists(text)
-            }
-        }
-    }
-    private fun click(text: String) {
-        waitFor(text)
-        val target = matching(text) and !hasSetTextAction() and hasClickAction() and isEnabled()
-        compose.waitUntil(10_000) { compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }
-        val node = compose.onAllNodes(target).onFirst()
-        runCatching { node.performScrollTo() }
-        node.assertIsDisplayed().performClick()
-        compose.waitForIdle()
-    }
+    private fun waitFor(text: String) = compose.waitForNode(text)
+    private fun click(text: String) = compose.clickNode(text)
     private fun type(text: String) { compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text); compose.waitForIdle() }
-    /** S11: a parte inferior do bloco abre a folha de edição da série. */
-    private fun openSet(index: Int, exercise: String) {
-        val label = "Editar série $index de $exercise"
-        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
-        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
-        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
-        compose.waitForIdle()
-    }
-    private fun typeIn(description: String, value: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(description).performTextInput(value)
-        compose.waitForIdle()
-    }
+    private fun openSet(index: Int, exercise: String) = compose.openSetTile(index, exercise)
+    private fun typeIn(description: String, value: String) = compose.typeInField(description, value)
 }

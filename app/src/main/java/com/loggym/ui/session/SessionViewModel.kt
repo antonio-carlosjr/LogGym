@@ -96,7 +96,6 @@ class SessionViewModel @Inject constructor(
     private var observing: Job? = null
     private var observationFailed = false
     private var preferenceObservation: Job? = null
-    private var focusedSet: Long? = null
     private var historyOpen = false
     private val eligible = mutableMapOf<Long, Long>()
     private val pendingAutomatic = mutableMapOf<Long, Long>()
@@ -109,25 +108,18 @@ class SessionViewModel @Inject constructor(
         preferenceObservation = viewModelScope.launch(persistenceContext) {
             preferences?.settings?.catch { error ->
                 if (error is CancellationException) throw error
-                eligible.clear(); pendingAutomatic.clear(); interruptEditing()
+                eligible.clear(); pendingAutomatic.clear()
                 state.update { it.copy(autoCompleteEnabled = false, preferenceError = R.string.auto_complete_read_error) }
             }?.collect { settings ->
                 if (settings.autoCompleteEnabled != state.value.autoCompleteEnabled) {
-                    eligible.clear(); pendingAutomatic.clear(); interruptEditing()
+                    eligible.clear(); pendingAutomatic.clear()
                 }
                 state.update { it.copy(autoCompleteEnabled = settings.autoCompleteEnabled, preferenceError = null) }
             }
         }
     }
-    fun interruptEditing() { focusedSet = null }
-    fun setHistoryOpen(open: Boolean) { historyOpen = open; interruptEditing() }
-    fun fieldFocused(id: Long) {
-        if (historyOpen || state.value.busy || !persistence.canEdit) return
-        val previous = focusedSet
-        focusedSet = id
-        if (previous != null && previous != id) finishEditing(previous)
-    }
-    /** Só a UI envia Concluído/transferência para outra série; blur isolado não é um evento. */
+    fun setHistoryOpen(open: Boolean) { historyOpen = open }
+    /** Disparado ao salvar a folha de edição da série; descarte/fechamento isolado não conclui. */
     fun finishEditing(id: Long) = persistence.edit {
         if (historyOpen || state.value.busy || state.value.exitReady || !state.value.autoCompleteEnabled || id in pendingAutomatic) return@edit
         val revision = eligible[id] ?: return@edit
@@ -164,7 +156,6 @@ class SessionViewModel @Inject constructor(
 
     private fun invalidateAutomatic(ids: Collection<Long>) {
         ids.forEach { eligible.remove(it); pendingAutomatic.remove(it) }
-        interruptEditing()
     }
 
     private val backupRegistration = persistence.register(com.loggym.domain.backup.PendingWrites { prepareSnapshot() })
@@ -178,7 +169,6 @@ class SessionViewModel @Inject constructor(
         }
     }
     private suspend fun prepareSnapshot(): com.loggym.domain.backup.PreparedWrites = withContext(Dispatchers.Main.immediate + persistenceContext) {
-        interruptEditing()
         cancelDebounces()
         val lease = Any()
         mutex.lock(lease)
@@ -283,7 +273,6 @@ class SessionViewModel @Inject constructor(
     }
 
     fun setActive(active: Boolean) {
-        interruptEditing()
         ticker?.cancel()
         if (active) ticker = viewModelScope.launch(persistenceContext) {
             while (isActive) { tick(); delay(1_000) }
@@ -379,7 +368,6 @@ class SessionViewModel @Inject constructor(
 
     private fun operation(block: suspend () -> Unit) {
         if (!persistence.canEdit || state.value.busy || state.value.exitReady) return
-        interruptEditing()
         state.update { it.copy(busy = true, error = null) }
         persistence.command(viewModelScope, persistenceContext) {
             try { mutex.withLock { block() } }
@@ -526,7 +514,7 @@ class SessionViewModel @Inject constructor(
         }
     }
     fun confirmFinish() = operation { cancelDebounces(); finish() }
-    fun requestDiscard() { interruptEditing(); if (!state.value.busy) state.update { it.copy(dialog = SessionDialog.DISCARD) } }
+    fun requestDiscard() { if (!state.value.busy) state.update { it.copy(dialog = SessionDialog.DISCARD) } }
     fun dismissDialog() { if (!state.value.busy) state.update { it.copy(dialog = null, clearExerciseId = null) } }
     fun confirmDiscard() = operation {
         cancelDebounces()

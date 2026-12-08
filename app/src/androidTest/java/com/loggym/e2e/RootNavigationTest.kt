@@ -1,26 +1,26 @@
 package com.loggym.e2e
 
-import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.loggym.MainActivity
 import com.loggym.domain.backup.*
 import com.loggym.domain.model.ThemeMode
 import com.loggym.domain.model.TrackingType
-import kotlinx.coroutines.flow.first
 import com.loggym.domain.repository.*
 import dagger.hilt.android.testing.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
 
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint7NavigationTest {
+class RootNavigationTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
     @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
     @Inject lateinit var plans: PlanRepository
@@ -54,10 +54,7 @@ class Sprint7NavigationTest {
         compose.onNodeWithTag("plans-subtab-$section").performClick()
         compose.onNodeWithTag("plans-subtab-$section").assertIsSelected()
     }
-    private fun back() {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
-    }
+    private fun back() = compose.pressBackWhenWindowFocused()
     @Test fun rootsDoNotAccumulateAndInternalDestinationsHideTheBar() {
         runBlocking { plans.createPlan("Plano S7") }
         assertTrue(compose.onAllNodesWithTag("tab-exercises").fetchSemanticsNodes().isEmpty())
@@ -220,16 +217,45 @@ class Sprint7NavigationTest {
     }
 
     @Test fun backupDestinationLocksNavigationAndCancelPreservesContext() {
+        tab("plans")
+        subtab("exercises")
+        compose.onNode(hasSetTextAction()).performTextReplacement("supino")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("root-navigation").fetchSemanticsNodes().isNotEmpty() }
+
         tab("settings")
-        compose.runOnIdle { backup.prepareExport(BackupMode.FULL) }
-        compose.waitUntil(15000) { backup.state.value.step == BackupStep.DESTINATION || backup.state.value.step == BackupStep.ERROR }
-        assertEquals(BackupStep.DESTINATION, backup.state.value.step)
-        // Seletor SAF pode estar em outra janela; o estado do repositório é cancelado explicitamente.
-        compose.runOnIdle { backup.writeExport(backup.state.value.token!!, null) }
-        back()
-        compose.waitForIdle()
+        click("Exportar backup")
+        compose.onNodeWithTag("tab-home").assertIsNotEnabled()
+        val host = compose.activity
+        compose.onNode(hasText("Completo") and hasClickAction() and isEnabled())
+            .assertIsDisplayed()
+            .performClick()
+
+        val destination = runBlocking {
+            withTimeout(15.seconds) {
+                backup.state.first { it.step == BackupStep.DESTINATION || it.step == BackupStep.ERROR }
+            }
+        }
+        assertEquals(BackupStep.DESTINATION, destination.step)
+        assertNotNull(destination.token)
+
+        compose.cancelExternalActivityAndAwaitReturn(host)
+
+        val cancelled = runBlocking {
+            withTimeout(15.seconds) {
+                backup.state.first { it.step == BackupStep.IDLE || it.step == BackupStep.ERROR }
+            }
+        }
+        assertEquals(BackupStep.IDLE, cancelled.step)
+        assertNull(cancelled.token)
+        assertNull(cancelled.error)
+
         awaitTab("settings")
         compose.onNodeWithTag("tab-settings").assertIsSelected()
+        compose.onNodeWithTag("tab-home").assertIsEnabled()
         tab("home")
+        tab("plans")
+        compose.onNodeWithTag("plans-subtab-exercises").assertIsSelected()
+        compose.onNode(hasSetTextAction()).assertTextContains("supino")
     }
 }

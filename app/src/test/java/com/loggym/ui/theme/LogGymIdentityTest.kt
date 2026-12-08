@@ -1,11 +1,13 @@
 package com.loggym.ui.theme
 
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Build
+import android.util.TypedValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ApplicationProvider
-import android.content.Context
 import com.loggym.R
 import org.junit.Test
 import org.junit.Assert.*
@@ -70,6 +72,28 @@ class LogGymIdentityTest {
             assertNotNull(icon.background);assertNotNull(icon.foreground)
             if (Build.VERSION.SDK_INT >= 33) assertNotNull(icon.monochrome)
         }
+    }
+
+    @Test fun nativeThemeMatchesLightAndDarkWindowConfiguration() {
+        fun resolveTheme(nightMask: Int): Pair<Boolean, Int> {
+            val config = Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMask
+            }
+            val themed = context.createConfigurationContext(config).apply { setTheme(R.style.Theme_LogGym) }
+            val lightAttr = TypedValue()
+            assertTrue(themed.theme.resolveAttribute(android.R.attr.isLightTheme, lightAttr, true))
+            val bgAttr = TypedValue()
+            assertTrue(themed.theme.resolveAttribute(android.R.attr.windowBackground, bgAttr, true))
+            return (lightAttr.data != 0) to bgAttr.data
+        }
+
+        val (lightIsLight, lightBg) = resolveTheme(Configuration.UI_MODE_NIGHT_NO)
+        assertTrue("Tema nativo claro deve herdar tema claro", lightIsLight)
+        assertEquals(0xFFF8F7F5u, lightBg.toUInt())
+
+        val (nightIsLight, nightBg) = resolveTheme(Configuration.UI_MODE_NIGHT_YES)
+        assertFalse("Tema nativo noturno não deve herdar Theme.Material.Light", nightIsLight)
+        assertEquals(0xFF191B25u, nightBg.toUInt())
     }
     private fun contrast(a:Color,b:Color):Double {
         fun luminance(c:Color):Double {

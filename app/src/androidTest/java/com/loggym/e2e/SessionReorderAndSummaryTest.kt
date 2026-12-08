@@ -10,9 +10,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
+import com.loggym.TestViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,17 +56,9 @@ import kotlin.math.abs
  *   entre nulo e zero) sem sobreposição com o RestCard flutuante.
  */
 @RunWith(AndroidJUnit4::class)
-class Sprint14ExecutionExperienceTest {
+class SessionReorderAndSummaryTest {
 
-    private val models = ViewModelStore()
-    private var modelIndex = 0
-    private fun <T : ViewModel> retain(model: T): T {
-        val factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <R : ViewModel> create(modelClass: Class<R>): R = model as R
-        }
-        return ViewModelProvider(models, factory)["s14-model-${modelIndex++}", model.javaClass]
-    }
+    private val models = TestViewModelStore()
 
     private class ControllableClock(
         var current: Instant = Instant.parse("2026-10-22T12:00:00Z"),
@@ -112,8 +102,8 @@ class Sprint14ExecutionExperienceTest {
     }
 
     private fun mountSession() {
-        vm = retain(SessionViewModel(sessions, clock, preferences = preferences, draftTimerStore = draftTimerStore))
-        val historyVm = retain(ExerciseHistoryViewModel(sessions))
+        vm = models.retain(SessionViewModel(sessions, clock, preferences = preferences, draftTimerStore = draftTimerStore))
+        val historyVm = models.retain(ExerciseHistoryViewModel(sessions))
         compose.setContent {
             var open by remember { mutableStateOf(true) }
             LogGymTheme(darkTheme = dark.value) {
@@ -121,7 +111,7 @@ class Sprint14ExecutionExperienceTest {
                     SessionScreen(onBack = { open = false }, viewModel = vm, historyViewModel = historyVm)
                 } else {
                     Button(onClick = {
-                        vm = retain(SessionViewModel(sessions, clock, preferences = preferences, draftTimerStore = draftTimerStore))
+                        vm = models.retain(SessionViewModel(sessions, clock, preferences = preferences, draftTimerStore = draftTimerStore))
                         open = true
                     }) { Text("Retomar sessao") }
                 }

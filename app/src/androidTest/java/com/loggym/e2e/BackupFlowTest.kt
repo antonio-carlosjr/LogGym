@@ -40,8 +40,8 @@ class BackupFlowTest {
             plans.addExerciseToWorkout(workout, exercise, ExerciseTarget.Repetitions(2, 8, 12, Duration.ofSeconds(37)))
         }
         click("Iniciar")
-        openSet(1, "Movimento backup")
-        typeIn("Carga da série 1, em kg", "22,5"); typeIn("Repetições da série 1", "0")
+        compose.openSetTile(1, "Movimento backup")
+        compose.typeInField("Carga da série 1, em kg", "22,5"); compose.typeInField("Repetições da série 1", "0")
         // Salvar entrega à fila com debounce; a exportação deve drenar a escrita pendente.
         click("Salvar")
         compose.runOnIdle { backup.prepareExport(BackupMode.FULL) }
@@ -86,19 +86,5 @@ class BackupFlowTest {
         }
         val node = compose.onAllNodes(match and hasClickAction() and isEnabled()).onFirst()
         runCatching { node.performScrollTo() }; node.performClick(); compose.waitForIdle()
-    }
-    /** S11: a parte inferior do bloco abre a folha de edição da série. */
-    private fun openSet(index: Int, exercise: String) {
-        val label = "Editar série $index de $exercise"
-        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
-        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
-        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
-        compose.waitForIdle()
-    }
-    private fun typeIn(description: String, value: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(description).performTextInput(value)
-        compose.waitForIdle()
     }
 }

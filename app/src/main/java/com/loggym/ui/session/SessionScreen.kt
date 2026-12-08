@@ -338,7 +338,6 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                                         onDragStart = {
                                                             focus.clearFocus()
                                                             keyboard?.hide()
-                                                            viewModel.interruptEditing()
                                                             reorder.startDrag(exercise.id, currentDisplayedIds)
                                                         },
                                                         onVerticalDrag = { change, dragAmount ->
@@ -419,9 +418,9 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                             onPrimary = { set ->
                                                 val entry = state.entries[set.id] ?: SetEntry.from(set)
                                                 if (!set.isCompleted && entry.readyToComplete(exercise.trackingType)) viewModel.toggle(set.id)
-                                                else { viewModel.interruptEditing(); editingId = set.id }
+                                                else editingId = set.id
                                             },
-                                            onEdit = { set -> viewModel.interruptEditing(); editingId = set.id },
+                                            onEdit = { set -> editingId = set.id },
                                             onRemove = { set -> viewModel.remove(set.id) },
                                             onAdd = { viewModel.add(exercise.id) })
                                     }

@@ -24,7 +24,7 @@ import javax.inject.Inject
 /** Same fixture/navigation before and after S8. Captures are opt-in artifacts, never golden assertions. */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-class Sprint8VisualEvidenceTest {
+class AppThemeWalkthroughTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
     @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
     @Inject lateinit var plans: PlanRepository
@@ -74,7 +74,7 @@ class Sprint8VisualEvidenceTest {
         tab("history"); waitFor("Força e estabilidade"); capture("07-history")
         click("Força e estabilidade"); waitFor("Registro somente leitura"); capture("08-history-detail"); back()
         tab("settings"); waitFor("Aparência"); capture("09-settings")
-        scrollTo("Backup e restauração"); capture("10-backup")
+        compose.scrollToNode("Backup e restauração"); capture("10-backup")
         click("Sobre backup e restauração"); capture("11-backup-info"); click("Entendi")
         click("Exportar backup"); capture("12-export-dialog"); back()
         tab("home"); click("Retomar"); waitFor("Editar série 1 de Supino com halteres A5")
@@ -107,34 +107,7 @@ class Sprint8VisualEvidenceTest {
         compose.onNodeWithTag("tab-$name").assertIsSelected(); compose.waitForIdle()
     }
     private fun back() { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); compose.waitForIdle() }
-    private fun matching(text: String) = hasText(text) or hasContentDescription(text)
-    private fun scrollTo(text: String) {
-        val lists = compose.onAllNodes(hasScrollAction())
-        repeat(lists.fetchSemanticsNodes().size) { i -> runCatching { lists[i].performScrollToNode(matching(text)) } }
-    }
-    private fun waitFor(text: String) {
-        compose.waitUntil(15000) {
-            if (compose.onAllNodes(matching(text)).fetchSemanticsNodes().isEmpty()) scrollTo(text)
-            compose.onAllNodes(matching(text)).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-    private fun click(text: String) {
-        waitFor(text)
-        val node = compose.onAllNodes(matching(text) and hasClickAction() and isEnabled() and !hasSetTextAction()).onFirst()
-        runCatching { node.performScrollTo() }; node.assertIsDisplayed().performClick(); compose.waitForIdle()
-    }
-    /** S11: a parte inferior do bloco abre a folha de edição da série. */
-    private fun openSet(index: Int, exercise: String) {
-        val label = "Editar série $index de $exercise"
-        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        // Rola até o bloco: em telas menores (CI) ele pode estar composto, mas fora da área visível.
-        runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(label)) }
-        compose.onAllNodes(hasContentDescription(label) and hasClickAction()).onLast().performScrollTo().performClick()
-        compose.waitForIdle()
-    }
-    private fun typeIn(description: String, value: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(description).performTextInput(value)
-        compose.waitForIdle()
-    }
+    private fun waitFor(text: String) = compose.waitForNode(text)
+    private fun click(text: String) = compose.clickNode(text)
+    private fun openSet(index: Int, exercise: String) = compose.openSetTile(index, exercise)
 }

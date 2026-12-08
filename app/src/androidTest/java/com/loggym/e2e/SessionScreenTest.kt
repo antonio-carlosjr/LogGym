@@ -1,9 +1,7 @@
 package com.loggym.e2e
 
 import android.content.Context
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
+import com.loggym.TestViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,15 +31,7 @@ import java.time.*
 /** Exercises the actual screen with Room; history UI belongs to Sprint 3. */
 @RunWith(AndroidJUnit4::class)
 class SessionScreenTest {
-    private val models = ViewModelStore()
-    private var modelIndex = 0
-    private fun <T : ViewModel> retain(model: T): T {
-        val factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <R : ViewModel> create(modelClass: Class<R>): R = model as R
-        }
-        return ViewModelProvider(models, factory)["model-${modelIndex++}", model.javaClass]
-    }
+    private val models = TestViewModelStore()
     @get:Rule val compose = createComposeRule()
     private lateinit var db: LogGymDatabase
     private lateinit var sessions: SessionRepositoryImpl
@@ -63,15 +53,15 @@ class SessionScreenTest {
         val id = (exercises.createCustom(ExerciseDraft("Prancha", trackingType = TrackingType.TIME)) as SaveExerciseResult.Saved).exerciseId
         plans.addExerciseToWorkout(workout, id, ExerciseTarget.Timed(2, 30, Duration.ofSeconds(60)))
         sessions.startSession(workout)
-        vm = retain(SessionViewModel(sessions, clock))
-        val historyVm = retain(com.loggym.ui.history.ExerciseHistoryViewModel(sessions))
+        vm = models.retain(SessionViewModel(sessions, clock))
+        val historyVm = models.retain(com.loggym.ui.history.ExerciseHistoryViewModel(sessions))
         compose.setContent {
             var open by remember { mutableStateOf(true) }
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale.value)) {
             LogGymTheme(darkTheme = dark.value) {
                 if (open) SessionScreen(onBack = { left = true; open = false }, viewModel = vm, historyViewModel = historyVm)
-                else Button(onClick = { vm = retain(SessionViewModel(sessions, clock)); open = true }) { Text("Retomar teste") }
+                else Button(onClick = { vm = models.retain(SessionViewModel(sessions, clock)); open = true }) { Text("Retomar teste") }
             }
             }
         }

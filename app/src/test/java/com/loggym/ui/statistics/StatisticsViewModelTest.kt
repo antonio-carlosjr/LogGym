@@ -1,10 +1,8 @@
 package com.loggym.ui.statistics
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import com.loggym.MainDispatcherRule
 import com.loggym.StubSessionRepository
+import com.loggym.TestViewModelStore
 import com.loggym.awaitFirst
 import com.loggym.domain.model.SessionSummary
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,19 +21,15 @@ import java.time.ZoneOffset
 
 class StatisticsViewModelTest {
     @get:Rule val main = MainDispatcherRule()
-    private val models = ViewModelStore()
+    private val models = TestViewModelStore()
     private val repository = FakeRepository()
     private val now = Instant.parse("2026-12-06T12:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
-    private fun <T : ViewModel> retain(model: T): T = ViewModelProvider(models, object : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST") override fun <R : ViewModel> create(modelClass: Class<R>): R = model as R
-    })[model.javaClass]
-
     @After fun close() { models.clear() }
 
     @Test fun overviewIsAbsentWithoutSessionsAndFollowsHistoryChanges() = runTest {
-        val vm = retain(StatisticsViewModel(repository, clock))
+        val vm = models.retain(StatisticsViewModel(repository, clock))
         assertNull(vm.uiState.awaitFirst { !it.isLoading }.overview)
         val recent = SessionSummary(1, "Plano", "A", now.minusSeconds(3_600), now.minusSeconds(1_800))
         val old = SessionSummary(2, "Plano", "B", now.minus(Duration.ofDays(20)), null)
@@ -52,7 +46,7 @@ class StatisticsViewModelTest {
 
     @Test fun retryRecoversFromLoadFailure() = runTest {
         repository.fail = true
-        val vm = retain(StatisticsViewModel(repository, clock))
+        val vm = models.retain(StatisticsViewModel(repository, clock))
         val failed = vm.uiState.awaitFirst { it.failed }
         assertNull(failed.overview)
         repository.fail = false

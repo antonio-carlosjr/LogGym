@@ -67,7 +67,7 @@ class PlanEditorViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val planRepository: PlanRepository,
     exerciseRepository: ExerciseRepository,
-    private val persistence: com.loggym.domain.backup.PersistenceCoordinator = com.loggym.domain.backup.PersistenceCoordinator(),
+    persistence: com.loggym.domain.backup.PersistenceCoordinator = com.loggym.domain.backup.PersistenceCoordinator(),
 ) : ViewModel() {
     private val operations = UiOperation(viewModelScope, persistence)
     val busy = operations.busy

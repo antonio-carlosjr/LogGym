@@ -8,9 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
+import com.loggym.TestViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -44,16 +42,8 @@ import java.time.ZoneOffset
 
 /** Cobertura ponta a ponta dos refinamentos da tela de execução: reordenação, long press e ações do cabeçalho. */
 @RunWith(AndroidJUnit4::class)
-class Sprint11ExecutionRefinementsTest {
-    private val models = ViewModelStore()
-    private var modelIndex = 0
-    private fun <T : ViewModel> retain(model: T): T {
-        val factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <R : ViewModel> create(modelClass: Class<R>): R = model as R
-        }
-        return ViewModelProvider(models, factory)["model-${modelIndex++}", model.javaClass]
-    }
+class SessionGesturesAndActionsTest {
+    private val models = TestViewModelStore()
 
     @get:Rule val compose = createComposeRule()
     private lateinit var db: LogGymDatabase
@@ -99,14 +89,14 @@ class Sprint11ExecutionRefinementsTest {
         sessions.updateSetValues(draft.exercises[1].sets[0].id, SetValues(32.0, 8))
         sessions.updateSetValues(draft.exercises[2].sets[0].id, SetValues(durationSeconds = 45))
 
-        vm = retain(SessionViewModel(sessions, clock, preferences = preferences))
-        val historyVm = retain(ExerciseHistoryViewModel(sessions))
+        vm = models.retain(SessionViewModel(sessions, clock, preferences = preferences))
+        val historyVm = models.retain(ExerciseHistoryViewModel(sessions))
         compose.setContent {
             var open by remember { mutableStateOf(true) }
             LogGymTheme(darkTheme = dark.value) {
                 if (open) SessionScreen(onBack = { open = false }, viewModel = vm, historyViewModel = historyVm)
                 else Button(onClick = {
-                    vm = retain(SessionViewModel(sessions, clock, preferences = preferences))
+                    vm = models.retain(SessionViewModel(sessions, clock, preferences = preferences))
                     open = true
                 }) { Text("Retomar teste") }
             }
