@@ -8,6 +8,24 @@ import com.loggym.ui.components.OperationError
 import com.loggym.R
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -56,6 +74,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
@@ -287,8 +306,9 @@ private fun WorkoutCard(
         Column(
             modifier = if (highlighted) Modifier.testTag("plan-editor-workout-highlighted-${workout.id}") else Modifier,
         ) {
+        // O nome divide a linha com as ações; só empilha em telas muito estreitas ou fonte ampliada.
         com.loggym.ui.components.AdaptiveActionHeader(workout.name, 192.dp,
-            Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
+            Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), minTitleWidth = 72.dp) {
             IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.moveWorkout(workout, -1) }, enabled = !isFirst) {
                 Icon(Icons.Filled.KeyboardArrowUp, contentDescription = resources.getString(R.string.ui_mover_1_s_para_cima, workout.name))
             }
@@ -303,11 +323,28 @@ private fun WorkoutCard(
             }
         }
         HorizontalDivider()
-        workout.exercises.forEachIndexed { index, item ->
+        val reorder = remember(workout.id) {
+            WorkoutExerciseReorderState { ids -> viewModel.reorderExercises(workout.id, ids) }
+        }
+        val operationFailed by viewModel.operationFailed.collectAsStateWithLifecycle()
+        LaunchedEffect(operationFailed) { if (operationFailed) reorder.clearPending() }
+        val persistedIds = workout.exercises.map { it.id }
+        val displayed = reorder.displayed(workout.exercises) { it.id }
+        val displayedIds = displayed.map { it.id }
+        displayed.forEachIndexed { index, item ->
             WorkoutExerciseRow(
                 item = item,
                 isFirst = index == 0,
-                isLast = index == workout.exercises.lastIndex,
+                isLast = index == displayed.lastIndex,
+                canReorder = displayed.size > 1,
+                isDragging = reorder.draggedId == item.id,
+                isAnyDragging = reorder.draggedId != null,
+                dragOffsetY = { if (reorder.draggedId == item.id) reorder.dragOffsetY else 0f },
+                onMeasured = { reorder.onMeasured(item.id, it) },
+                onDragStart = { reorder.start(item.id, displayedIds) },
+                onDrag = reorder::dragBy,
+                onDragEnd = { reorder.end(persistedIds) },
+                onDragCancel = reorder::cancel,
                 onEdit = { viewModel.openEditTarget(workout, item) },
                 onMoveUp = { viewModel.moveExercise(workout, item, -1) },
                 onMoveDown = { viewModel.moveExercise(workout, item, +1) },
@@ -330,27 +367,93 @@ private fun WorkoutExerciseRow(
     item: WorkoutExercise,
     isFirst: Boolean,
     isLast: Boolean,
+    canReorder: Boolean,
+    isDragging: Boolean,
+    isAnyDragging: Boolean,
+    dragOffsetY: () -> Float,
+    onMeasured: (Int) -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onEdit: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val resources = LocalResources.current
+    val haptic = LocalHapticFeedback.current
     val target = item.target
-    Column(Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
-        com.loggym.ui.components.AdaptiveActionHeader(item.exercise.name, 144.dp) {
-            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = onMoveUp, enabled = !isFirst) {
-                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = resources.getString(R.string.ui_mover_1_s_para_cima, item.exercise.name))
+    val name = item.exercise.name
+    // pointerInput sobrevive a recomposições: lê sempre os callbacks mais recentes (ordem persistida atual).
+    val currentDragStart by rememberUpdatedState(onDragStart)
+    val currentDrag by rememberUpdatedState(onDrag)
+    val currentDragEnd by rememberUpdatedState(onDragEnd)
+    val currentDragCancel by rememberUpdatedState(onDragCancel)
+    val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "plan-exercise-drag-elevation")
+    val dim by animateFloatAsState(if (isAnyDragging && !isDragging) 0.6f else 1f, label = "plan-exercise-drag-dim")
+    // Setas por exercício foram substituídas pelo arraste; o TalkBack mantém mover para cima/baixo.
+    val moveUpLabel = resources.getString(R.string.ui_mover_1_s_para_cima, name)
+    val moveDownLabel = resources.getString(R.string.ui_mover_1_s_para_baixo, name)
+    val accessibilityActions = buildList {
+        if (!isFirst) add(CustomAccessibilityAction(moveUpLabel) { onMoveUp(); true })
+        if (!isLast) add(CustomAccessibilityAction(moveDownLabel) { onMoveDown(); true })
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(if (isDragging) 1f else 0f)
+            .onSizeChanged { onMeasured(it.height) }
+            .graphicsLayer {
+                translationY = dragOffsetY()
+                alpha = dim
             }
-            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = onMoveDown, enabled = !isLast) {
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = resources.getString(R.string.ui_mover_1_s_para_baixo, item.exercise.name))
+            .testTag("plan-exercise-${item.id}"),
+        color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+        shadowElevation = elevation,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = !isAnyDragging, onClick = onEdit)
+                .padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .testTag("plan-exercise-drag-${item.id}")
+                    .semantics {
+                        contentDescription = resources.getString(R.string.exercise_drag_handle, name)
+                        if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
+                    }
+                    .pointerInput(item.id, canReorder) {
+                        if (!canReorder) return@pointerInput
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentDragStart()
+                            },
+                            onVerticalDrag = { change, amount -> change.consume(); currentDrag(amount) },
+                            onDragEnd = { currentDragEnd() },
+                            onDragCancel = { currentDragCancel() },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_drag_handle),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canReorder) 1f else 0.38f),
+                )
             }
-            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = onRemove) {
-                Icon(Icons.Filled.Delete, contentDescription = resources.getString(R.string.ui_remover_1_s, item.exercise.name))
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text("${target.summary()} · ${restLabel(target.rest.seconds)}", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = onRemove, enabled = !isAnyDragging) {
+                Icon(Icons.Filled.Delete, contentDescription = resources.getString(R.string.ui_remover_1_s, name))
             }
         }
-        Text("${target.summary()} · ${restLabel(target.rest.seconds)}", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -23,10 +23,10 @@ object LogGymCardDefaults {
 /** Read-only titles/actions can reflow; workout input fields never use this component. */
 @Composable
 fun AdaptiveActionHeader(title: String, actionsWidth: Dp, modifier: Modifier = Modifier,
-    actions: @Composable RowScope.() -> Unit) {
+    minTitleWidth: Dp = 128.dp, actions: @Composable RowScope.() -> Unit) {
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        if (maxWidth < actionsWidth + 128.dp * fontScale + LogGymSpacing.small) {
+        if (maxWidth < actionsWidth + minTitleWidth * fontScale + LogGymSpacing.small) {
             Column(verticalArrangement = Arrangement.spacedBy(LogGymSpacing.extraSmall)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, content = actions)
