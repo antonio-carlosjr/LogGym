@@ -273,6 +273,13 @@ class PlanEditorViewModel @Inject constructor(
         operations.launch { planRepository.reorderWorkoutExercises(reordered.map { it.id }) }
     }
 
+    /** Ordem final do arraste; ignora listas que não correspondam aos exercícios atuais da divisão. */
+    fun reorderExercises(workoutId: Long, orderedIds: List<Long>) {
+        val current = plan?.workouts?.firstOrNull { it.id == workoutId }?.exercises?.map { it.id } ?: return
+        if (orderedIds == current || orderedIds.size != current.size || orderedIds.toSet() != current.toSet()) return
+        operations.launch { planRepository.reorderWorkoutExercises(orderedIds) }
+    }
+
     private fun launchAndClose(action: suspend () -> Unit) {
         operations.launch {
             action()

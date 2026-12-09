@@ -143,6 +143,21 @@ class PlanEditorViewModelTest {
     }
 
     @Test
+    fun `arrastar aplica a ordem final dos exercicios e ignora listas incoerentes`() = runTest {
+        plans.addWorkout(planId, "A")
+        val exercises = viewModel.library.awaitFirst { it.size >= 3 }.take(3)
+        val workoutId = awaitPlan { it.workouts.size == 1 }.workouts[0].id
+        exercises.forEach { plans.addExerciseToWorkout(workoutId, it.id, InputRules.DEFAULT_TARGET) }
+        val items = awaitPlan { it.workouts[0].exercises.size == 3 }.workouts[0].exercises
+
+        viewModel.reorderExercises(workoutId, listOf(items[0].id, 999L, items[1].id))
+        viewModel.reorderExercises(workoutId, listOf(items[2].id, items[0].id, items[1].id))
+
+        val final = awaitPlan { it.workouts[0].exercises.first().id == items[2].id }
+        assertEquals(listOf(items[2].id, items[0].id, items[1].id), final.workouts[0].exercises.map { it.id })
+    }
+
+    @Test
     fun `remover exercicio e excluir divisao com confirmacao - RF-43 e RF-47`() = runTest {
         val workout = workoutWithLibraryLoaded("Push")
         plans.addExerciseToWorkout(workout.id, viewModel.library.value.first().id, InputRules.DEFAULT_TARGET)

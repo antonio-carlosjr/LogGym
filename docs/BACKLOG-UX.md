@@ -80,3 +80,22 @@ Solicitação do responsável: melhorar a entrada de cargas/repetições na exec
 ## S10 — estatísticas básicas no Histórico — 04/12/2026
 
 A candidatura de estatísticas internas ao Histórico (S7/S8) foi planejada como S10, somente nível A: contagens, frequência em janela móvel e duração, sem recordes ou gráficos. [Contrato aprovado](decisoes/S10-estatisticas.md).
+
+## Feedback de 09/12/2026 (Rhuan)
+
+**Entregue nesta rodada** (branch `fix/feedback-rhuan-dez`): nome da divisão alinhado às ações no editor de plano; arraste para reordenar exercícios dentro da divisão (setas mantidas só para a ordem das divisões; TalkBack conserva "mover para cima/baixo"); atalhos de repetições destacam a faixa da meta com fundo tonal e deixam os valores de fora apenas contornados, sem borda de "marcado", nos temas claro e escuro.
+
+**Backlog registrado, sem implementação autorizada.** O solicitante indicou os itens 4 e 5 como prioritários e de execução rápida.
+
+| ID | Proposta |
+| --- | --- |
+| UX-FB-01 | Timer de descanso em segundo plano com notificação |
+| UX-FB-02 | Mensagem breve (toast/snackbar) ao finalizar treino e quando o descanso acabar ou for pulado |
+| UX-FB-03 | Aviso sonoro (canal de mídia) ao fim do descanso |
+| UX-FB-04 | **Prioritário.** "Exercícios livres" numa sessão em andamento, reutilizando o diálogo de adicionar exercício à divisão |
+| UX-FB-05 | **Prioritário.** Com rascunho em andamento, ao alterar a mesma divisão na tela de plano, perguntar se a mudança deve valer também para o treino atual |
+| UX-FB-06 | Excluir treino do histórico |
+| UX-FB-07 | Calendário no histórico com os dias treinados |
+| UX-FB-08 | Estatísticas detalhadas: gráfico de evolução de carga por exercício |
+
+Pontos a refinar antes de implementar: UX-FB-04/05 mexem em snapshots da sessão (preservar identidades históricas e o protocolo de rascunho); UX-FB-01/03 exigem serviço/notificação e permissão `POST_NOTIFICATIONS`; UX-FB-06 precisa definir o efeito sobre estatísticas e pré-preenchimento.

@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.loggym.R
 import com.loggym.domain.logic.WeightFormat
@@ -71,13 +72,14 @@ internal fun SetEditorSheet(exercise: SessionExercise, set: SessionSet, index: I
             if (timed) {
                 SectionTitle(stringResource(R.string.set_sheet_duration))
                 QuickValues(durationChoices(exercise.target.durationSeconds), duration.toIntOrNull(),
-                    exercise.target.durationSeconds, editable) { duration = it.toString() }
+                    exercise.target.durationSeconds?.let { it..it }, editable) { duration = it.toString() }
                 Stepper(duration, { duration = it }, stringResource(R.string.set_duration_field, index),
                     stringResource(R.string.set_sheet_duration), editable, KeyboardType.Number,
                     { step(duration, -5, 1) }, { step(duration, 5, 1) }, "set-${set.id}-duration")
             } else {
                 SectionTitle(stringResource(R.string.set_sheet_reps))
-                QuickValues(remember(set.id) { repChoices(exercise.target.repMax, entry.reps.toIntOrNull()) }, reps.toIntOrNull(), exercise.target.repMax, editable) { reps = it.toString() }
+                QuickValues(remember(set.id) { repChoices(exercise.target.repMax, entry.reps.toIntOrNull()) }, reps.toIntOrNull(),
+                    targetRange(exercise.target.repMin, exercise.target.repMax), editable) { reps = it.toString() }
                 Stepper(reps, { reps = it }, stringResource(R.string.set_reps_field, index),
                     stringResource(R.string.set_sheet_reps), editable, KeyboardType.Number,
                     { step(reps, -1, 0) }, { step(reps, 1, 0) }, "set-${set.id}-reps")
@@ -127,20 +129,36 @@ internal fun SetEditorSheet(exercise: SessionExercise, set: SessionSet, index: I
 private fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.titleSmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+/**
+ * Atalhos de valor. Os valores da meta (faixa de repetições ou duração) recebem fundo tonal e texto
+ * pleno; os de fora ficam só contornados e com texto mais suave, mas continuam habilitados.
+ * Nenhum valor não selecionado usa borda de destaque, para não parecer marcado.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun QuickValues(values: List<Int>, current: Int?, goal: Int?, enabled: Boolean, onPick: (Int) -> Unit) {
+private fun QuickValues(values: List<Int>, current: Int?, target: IntRange?, enabled: Boolean, onPick: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         values.forEach { value ->
             val selected = value == current
-            val colors = if (selected) ButtonDefaults.buttonColors() else ButtonDefaults.outlinedButtonColors()
+            val inTarget = target != null && value in target
+            val colors = when {
+                selected -> ButtonDefaults.buttonColors()
+                inTarget -> ButtonDefaults.outlinedButtonColors(containerColor = scheme.primary.copy(alpha = 0.2f),
+                    contentColor = scheme.onSurface)
+                else -> ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurfaceVariant)
+            }
+            val border = when {
+                selected || inTarget -> null
+                else -> BorderStroke(1.dp, scheme.outlineVariant)
+            }
             OutlinedButton(onClick = { onPick(value) }, enabled = enabled, shape = RoundedCornerShape(10.dp),
-                colors = colors, contentPadding = PaddingValues(0.dp),
-                border = BorderStroke(if (value == goal && !selected) 2.dp else 1.dp,
-                    if (value == goal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { this.selected = selected }) {
-                Text(value.toString(), style = MaterialTheme.typography.titleMedium)
+                colors = colors, contentPadding = PaddingValues(0.dp), border = border,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("quick-value-$value")
+                    .semantics { this.selected = selected }) {
+                Text(value.toString(), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (inTarget || selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }
@@ -170,6 +188,12 @@ internal fun repChoices(goal: Int?, current: Int?): List<Int> {
     var start = maxOf(0, minOf(anchor - 2, top - 11))
     if (anchor > start + 13) start = anchor - 11
     return (start..start + 13).toList()
+}
+/** Faixa da meta de repetições; nula quando a prescrição não tem repetições. */
+internal fun targetRange(min: Int?, max: Int?): IntRange? = when {
+    max == null -> null
+    min == null -> max..max
+    else -> minOf(min, max)..max
 }
 internal fun durationChoices(goal: Int?): List<Int> =
     (listOf(15, 30, 45, 60, 90, 120) + listOfNotNull(goal)).distinct().sorted()
