@@ -6,6 +6,13 @@ import org.junit.Test
 import java.math.BigDecimal
 
 class SetEditorValuesTest {
+    @Test fun targetRangeCoversRepetitionGoalOnly() {
+        assertEquals(6..10, targetRange(6, 10))
+        assertEquals(12..12, targetRange(12, 12))
+        assertEquals(8..8, targetRange(null, 8))
+        assertNull(targetRange(null, null))
+    }
+
     @Test fun repShortcutsStartAtZeroForLowGoalsAndAlwaysIncludeCurrentValue() {
         assertEquals((0..13).toList(), repChoices(12, 8))
         assertEquals((0..13).toList(), repChoices(null, null))
