@@ -1,6 +1,6 @@
 # APK assinado e custódia da chave
 
-A versão inicial é `0.1.0` (`versionCode 1`). A chave definitiva ainda depende de criação e guarda pelo responsável da equipe. Não envie senhas ou o keystore pela conversa, e não os coloque dentro do repositório. Não há publicação automática.
+A versão inicial foi `0.1.0` (`versionCode 1`); a primeira release publicada no GitHub é `0.2.0` (`versionCode 2`). Cada nova release incrementa `versionCode` e `versionName` em `app/build.gradle.kts`. A chave definitiva ainda depende de criação e guarda pelo responsável da equipe. Não envie senhas ou o keystore pela conversa, e não os coloque dentro do repositório. Não há publicação automática.
 
 ## Primeira chave
 
@@ -35,3 +35,15 @@ Use a versão de build-tools instalada no seu SDK. Verifique o certificado com o
 ## Evidência de assinatura de teste
 
 Um APK eventualmente gerado com chave temporária para verificar o pipeline fica identificado em `app/build/outputs/apk/signing-validation/`. Essa chave não é a chave definitiva da equipe e esse artefato não deve ser distribuído. O resultado executado, incluindo limitações, está em [S3-IMPLEMENTACAO.md](S3-IMPLEMENTACAO.md).
+
+## Release no GitHub e atualização via Obtainium
+
+1. Atualize `versionCode` (sempre maior que o anterior) e `versionName` e integre na `main`.
+2. Gere o APK assinado com `Build-Release.ps1` (sempre a mesma chave: o Android recusa atualizar um app assinado por outra).
+3. Publique a tag `v<versionName>` apontando para o commit da `main` e anexe o APK como `LogGym-v<versionName>.apk`:
+
+```powershell
+gh release create v0.2.0 "app\build\outputs\apk\release\app-release.apk#LogGym-v0.2.0.apk" --target main --title "LogGym 0.2.0" --notes-file <notas.md>
+```
+
+No Obtainium, adicione o app pela URL do repositório no GitHub. Ele consulta as releases, baixa o `.apk` anexado e compara a versão. Releases marcadas como pré-release só aparecem se essa opção estiver ativada no app.
