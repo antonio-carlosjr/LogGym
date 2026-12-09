@@ -145,8 +145,8 @@ private fun QuickValues(values: List<Int>, current: Int?, target: IntRange?, ena
             val inTarget = target != null && value in target
             val colors = when {
                 selected -> ButtonDefaults.buttonColors()
-                inTarget -> ButtonDefaults.outlinedButtonColors(containerColor = scheme.secondaryContainer,
-                    contentColor = scheme.onSecondaryContainer)
+                inTarget -> ButtonDefaults.outlinedButtonColors(containerColor = scheme.primary.copy(alpha = 0.2f),
+                    contentColor = scheme.onSurface)
                 else -> ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurfaceVariant)
             }
             val border = when {
