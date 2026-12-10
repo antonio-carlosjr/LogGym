@@ -398,6 +398,158 @@ class SessionRepositoryTest {
         assertFalse(sessions.reorderExercises(initial.id, listOf(first.id, third.id)))
     }
 
+    @Test fun addingFreeExerciseToDraftUsesSnapshotPrefillAndDoesNotAlterPlan() = runBlocking {
+        // Cria um exercício fora do plano atual e registra uma sessão concluída com ele para testar pré-preenchimento.
+        val freeRep = exercises.createCustom(ExerciseDraft("Rosca direta")) as SaveExerciseResult.Saved
+        val freeTimed = exercises.createCustom(
+            ExerciseDraft("Isometria parede", trackingType = TrackingType.TIME),
+        ) as SaveExerciseResult.Saved
+
+        val firstDraft = start()
+        val addedFirst = sessions.addExerciseToSession(
+            firstDraft.id,
+            freeRep.exerciseId,
+            ExerciseTarget.Repetitions(2, 10, 12, Duration.ofSeconds(60)),
+        )
+        assertNotNull(addedFirst)
+        val firstExercise = draft().exercises.first { it.id == addedFirst }
+        assertEquals("Rosca direta", firstExercise.name)
+        assertEquals(2, firstExercise.sets.size)
+        assertEquals(2, firstExercise.position)
+        sessions.saveSetAndSetCompleted(firstExercise.sets[0].id, SetValues(16.0, 11), true)
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(firstDraft.id))
+
+        // Não pode adicionar exercício a sessão já finalizada.
+        assertNull(
+            sessions.addExerciseToSession(
+                firstDraft.id,
+                freeTimed.exerciseId,
+                ExerciseTarget.Timed(2, 40, Duration.ofSeconds(45)),
+            ),
+        )
+
+        // O plano original não foi alterado pela adição livre.
+        assertEquals(listOf("Halter", "Prancha"), plans.observePlan(planId).first()!!.workouts.single().exercises.map { it.exercise.name })
+
+        // Novo rascunho recebe pré-preenchimento do histórico quando ativado, e suporta exercício por tempo.
+        val secondDraft = start()
+        val addedWithPrefill = sessions.addExerciseToSession(
+            secondDraft.id,
+            freeRep.exerciseId,
+            ExerciseTarget.Repetitions(2, 8, 10, Duration.ofSeconds(90)),
+        )!!
+        val prefilled = draft().exercises.first { it.id == addedWithPrefill }
+        assertEquals(16.0, prefilled.sets[0].weightKg!!, 0.0)
+        assertEquals(11, prefilled.sets[0].reps)
+        assertFalse(prefilled.sets[0].isCompleted)
+
+        val addedTimed = sessions.addExerciseToSession(
+            secondDraft.id,
+            freeTimed.exerciseId,
+            ExerciseTarget.Timed(2, 45, Duration.ofSeconds(30)),
+        )!!
+        val timedExercise = draft().exercises.first { it.id == addedTimed }
+        assertEquals(TrackingType.TIME, timedExercise.trackingType)
+        assertEquals(2, timedExercise.sets.size)
+        sessions.saveSetAndSetCompleted(timedExercise.sets[0].id, SetValues(durationSeconds = 45), true)
+
+        // Desabilitar pré-preenchimento impede autopreenchimento em nova adição.
+        preferences.setPrefillEnabled(false)
+        val addedNoPrefill = sessions.addExerciseToSession(
+            secondDraft.id,
+            freeRep.exerciseId,
+            ExerciseTarget.Repetitions(1, 12, 15, Duration.ofSeconds(45)),
+        )!!
+        val noPrefill = draft().exercises.first { it.id == addedNoPrefill }
+        assertNull(noPrefill.sets[0].weightKg)
+        assertNull(noPrefill.sets[0].reps)
+
+        // Ao finalizar, exercício livre concluído entra no histórico.
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(secondDraft.id))
+        val finishedSecond = sessions.observeSession(secondDraft.id).first()!!
+        assertEquals(listOf("Isometria parede"), finishedSecond.exercises.map { it.name })
+    }
+
+    @Test fun syncingDraftFromPlanUpdatesTargetPreservingCompletedSetsRemovesReordersAndRenames() = runBlocking {
+        val free = exercises.createCustom(ExerciseDraft("Livre extra")) as SaveExerciseResult.Saved
+        val initial = start()
+        val repExercise = initial.exercises[0]
+        val timedExercise = initial.exercises[1]
+        // Adiciona um exercício livre ao final para verificar que reordenar pela divisão o preserva no final.
+        sessions.addExerciseToSession(
+            initial.id,
+            free.exerciseId,
+            ExerciseTarget.Repetitions(1, 10, 12, Duration.ofSeconds(45)),
+        )
+
+        // Conclui as 2 séries iniciais do primeiro exercício (Halter).
+        sessions.saveSetAndSetCompleted(repExercise.sets[0].id, SetValues(30.0, 10), true)
+        sessions.saveSetAndSetCompleted(repExercise.sets[1].id, SetValues(32.5, 8), true)
+
+        // Aumentar meta de 2 -> 4 séries preserva as 2 concluídas e acrescenta 2 não concluídas.
+        assertTrue(
+            sessions.updateExerciseTargetInDraft(
+                initial.id,
+                repExercise.exerciseId!!,
+                ExerciseTarget.Repetitions(4, 6, 8, Duration.ofSeconds(120)),
+            ),
+        )
+        val afterIncrease = draft().exercises.first { it.id == repExercise.id }
+        assertEquals(4, afterIncrease.target.targetSets)
+        assertEquals(120L, afterIncrease.target.rest.seconds)
+        assertEquals(4, afterIncrease.sets.size)
+        assertTrue(afterIncrease.sets[0].isCompleted)
+        assertTrue(afterIncrease.sets[1].isCompleted)
+        assertFalse(afterIncrease.sets[2].isCompleted)
+        assertFalse(afterIncrease.sets[3].isCompleted)
+
+        val repExerciseId = requireNotNull(repExercise.exerciseId)
+        val timedExerciseId = requireNotNull(timedExercise.exerciseId)
+
+        // Reduzir meta de 4 -> 1 série remove apenas as 2 não concluídas e NUNCA apaga as concluídas.
+        assertTrue(
+            sessions.updateExerciseTargetInDraft(
+                initial.id,
+                repExerciseId,
+                ExerciseTarget.Repetitions(1, 6, 8, Duration.ofSeconds(90)),
+            ),
+        )
+        val afterDecrease = draft().exercises.first { it.id == repExercise.id }
+        assertEquals(1, afterDecrease.target.targetSets)
+        assertEquals(2, afterDecrease.sets.size)
+        assertTrue(afterDecrease.sets.all { it.isCompleted })
+
+        // Reordenar pela divisão coloca Prancha antes de Halter e preserva Livre extra ao final.
+        assertTrue(
+            sessions.reorderDraftExercisesByExerciseIds(
+                initial.id,
+                listOf(timedExerciseId, repExerciseId),
+            ),
+        )
+        assertEquals(listOf("Prancha", "Halter", "Livre extra"), draft().exercises.map { it.name })
+
+        // Renomear divisão no rascunho.
+        assertTrue(sessions.renameDraftWorkout(initial.id, "  Treino Push  "))
+        assertEquals("Treino Push", draft().workoutName)
+
+        // Remover exercício do rascunho.
+        assertTrue(sessions.removeExerciseFromDraft(initial.id, timedExerciseId))
+        assertEquals(listOf("Halter", "Livre extra"), draft().exercises.map { it.name })
+
+        // Após finalizar, nenhuma mutação de sincronização pode alterar o histórico.
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(initial.id))
+        assertFalse(
+            sessions.updateExerciseTargetInDraft(
+                initial.id,
+                repExerciseId,
+                ExerciseTarget.Repetitions(5, 8, 12, Duration.ofSeconds(60)),
+            ),
+        )
+        assertFalse(sessions.removeExerciseFromDraft(initial.id, repExerciseId))
+        assertFalse(sessions.reorderDraftExercisesByExerciseIds(initial.id, listOf(free.exerciseId, repExerciseId)))
+        assertFalse(sessions.renameDraftWorkout(initial.id, "Outro nome"))
+    }
+
     private class MutableClock(var now: Instant = Instant.parse("2026-10-22T12:00:00Z")) : Clock() {
         override fun instant() = now
         override fun getZone(): ZoneId = ZoneOffset.UTC

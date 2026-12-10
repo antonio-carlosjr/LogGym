@@ -1,6 +1,7 @@
 package com.loggym.domain.repository
 
 import com.loggym.domain.logic.SetValues
+import com.loggym.domain.model.ExerciseTarget
 import com.loggym.domain.model.FinishSessionResult
 import com.loggym.domain.model.Session
 import com.loggym.domain.model.SessionSummary
@@ -42,6 +43,21 @@ interface SessionRepository {
 
     /** Reordena os exercícios apenas do rascunho atual, sem alterar a ordem original do plano. */
     suspend fun reorderExercises(sessionId: Long, orderedSessionExerciseIds: List<Long>): Boolean
+
+    /** UX-FB-04: adiciona um exercício livre apenas ao rascunho em andamento, sem alterar o plano. */
+    suspend fun addExerciseToSession(sessionId: Long, exerciseId: Long, target: ExerciseTarget): Long?
+
+    /** UX-FB-05: atualiza a prescrição do exercício no rascunho preservando séries já concluídas. */
+    suspend fun updateExerciseTargetInDraft(sessionId: Long, exerciseId: Long, target: ExerciseTarget): Boolean
+
+    /** UX-FB-05: remove o exercício do rascunho em andamento. */
+    suspend fun removeExerciseFromDraft(sessionId: Long, exerciseId: Long): Boolean
+
+    /** UX-FB-05: reordena os exercícios do rascunho conforme a divisão, mantendo exercícios livres ao final. */
+    suspend fun reorderDraftExercisesByExerciseIds(sessionId: Long, orderedExerciseIds: List<Long>): Boolean
+
+    /** UX-FB-05: atualiza o nome da divisão no rascunho em andamento. */
+    suspend fun renameDraftWorkout(sessionId: Long, workoutName: String): Boolean
 
     /** RF-92: encerra manualmente o descanso. */
     suspend fun skipRest(sessionId: Long)

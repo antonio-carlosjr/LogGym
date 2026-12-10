@@ -78,6 +78,13 @@ interface SessionDao {
     """)
     suspend fun clearExerciseSets(sessionExerciseId: Long)
 
+    @Query("SELECT COALESCE(MAX(position) + 1, 0) FROM session_exercises WHERE session_id = :sessionId")
+    suspend fun nextSessionExercisePosition(sessionId: Long): Int
+
+    @Transaction
+    @Query("SELECT * FROM session_exercises WHERE session_id = :sessionId ORDER BY position ASC, id ASC")
+    suspend fun getSessionExercisesWithSets(sessionId: Long): List<com.loggym.data.local.relation.SessionExerciseWithSets>
+
     @Query("SELECT id FROM session_exercises WHERE session_id = :sessionId ORDER BY position ASC, id ASC")
     suspend fun getSessionExerciseIds(sessionId: Long): List<Long>
 
@@ -88,6 +95,37 @@ interface SessionDao {
         )
     """)
     suspend fun updateSessionExercisePosition(sessionId: Long, sessionExerciseId: Long, position: Int): Int
+
+    @Query("""
+        UPDATE session_exercises
+        SET target_sets = :targetSets,
+            rep_min = :repMin,
+            rep_max = :repMax,
+            rest_seconds = :restSeconds,
+            target_duration_seconds = :targetDurationSeconds
+        WHERE id = :sessionExerciseId AND session_id IN (
+            SELECT id FROM sessions WHERE status = 'DRAFT'
+        )
+    """)
+    suspend fun updateSessionExerciseTarget(
+        sessionExerciseId: Long,
+        targetSets: Int,
+        repMin: Int?,
+        repMax: Int?,
+        restSeconds: Int,
+        targetDurationSeconds: Int?,
+    ): Int
+
+    @Query("""
+        DELETE FROM session_exercises
+        WHERE id = :sessionExerciseId AND session_id = :sessionId AND session_id IN (
+            SELECT id FROM sessions WHERE status = 'DRAFT'
+        )
+    """)
+    suspend fun deleteSessionExerciseInDraft(sessionId: Long, sessionExerciseId: Long): Int
+
+    @Query("UPDATE sessions SET workout_name = :workoutName WHERE id = :sessionId AND status = 'DRAFT'")
+    suspend fun updateDraftWorkoutName(sessionId: Long, workoutName: String): Int
 
     @Insert
     suspend fun insertSession(session: SessionEntity): Long
