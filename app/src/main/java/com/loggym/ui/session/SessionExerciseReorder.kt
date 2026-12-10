@@ -1,8 +1,6 @@
 package com.loggym.ui.session
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
@@ -12,6 +10,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.loggym.domain.model.SessionExercise
+import com.loggym.ui.components.ExerciseReorderDefaults
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -189,7 +188,8 @@ internal class SessionExerciseReorderState(
                     val dtSeconds = if (lastFrameNanos == 0L) {
                         0f
                     } else {
-                        ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, MAX_FRAME_DT_SECONDS)
+                        ((frameNanos - lastFrameNanos) / 1_000_000_000f)
+                            .coerceIn(0f, ExerciseReorderDefaults.MAX_FRAME_DT_SECONDS)
                     }
                     lastFrameNanos = frameNanos
                     if (dtSeconds <= 0f) continue
@@ -242,35 +242,38 @@ internal class SessionExerciseReorderState(
         val viewportStart = layoutInfo.viewportStartOffset.toFloat()
         val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
         val viewportHeight = (viewportEnd - viewportStart).coerceAtLeast(1f)
-        val edgeZone = minOf(with(density) { EDGE_ZONE_DP.dp.toPx() }, viewportHeight * EDGE_ZONE_VIEWPORT_FRACTION)
-        if (edgeZone <= 0f) return 0f
+        val edgeZone = minOf(
+            with(density) { ExerciseReorderDefaults.EDGE_ZONE_DP.dp.toPx() },
+            viewportHeight * ExerciseReorderDefaults.EDGE_ZONE_VIEWPORT_FRACTION,
+        )
 
         val draggedTop = draggedInfo.offset + dragOffsetY
         val draggedBottom = draggedTop + draggedInfo.size
-        val handleCenterY = draggedTop + with(density) { HANDLE_CENTER_OFFSET_DP.dp.toPx() }
-        val bottomProbeY = minOf(draggedBottom, handleCenterY + with(density) { BOTTOM_PROBE_EXTRA_DP.dp.toPx() })
+        val handleCenterY = draggedTop + with(density) { ExerciseReorderDefaults.HANDLE_CENTER_OFFSET_DP.dp.toPx() }
+        val bottomProbeY = minOf(
+            draggedBottom,
+            handleCenterY + with(density) { ExerciseReorderDefaults.BOTTOM_PROBE_EXTRA_DP.dp.toPx() },
+        )
 
-        val minSpeed = with(density) { MIN_AUTOSCROLL_DP_PER_SEC.dp.toPx() }
-        val maxSpeed = with(density) { MAX_AUTOSCROLL_DP_PER_SEC.dp.toPx() }
+        val minSpeed = with(density) { ExerciseReorderDefaults.MIN_AUTOSCROLL_DP_PER_SEC.dp.toPx() }
+        val maxSpeed = with(density) { ExerciseReorderDefaults.MAX_AUTOSCROLL_DP_PER_SEC.dp.toPx() }
 
         val allowDown = lastDragDirection > 0 || (lastDragDirection == 0 && cumulativeDragY > 0f)
         val allowUp = lastDragDirection < 0 || (lastDragDirection == 0 && cumulativeDragY < 0f)
 
-        if (allowDown && listState.canScrollForward) {
-            val penetration = (bottomProbeY - (viewportEnd - edgeZone)).coerceAtLeast(0f)
-            if (penetration > 0f) {
-                val fraction = (penetration / edgeZone).coerceIn(0f, 1f)
-                return minSpeed + (maxSpeed - minSpeed) * (fraction * fraction)
-            }
-        }
-        if (allowUp && listState.canScrollBackward) {
-            val penetration = ((viewportStart + edgeZone) - draggedTop).coerceAtLeast(0f)
-            if (penetration > 0f) {
-                val fraction = (penetration / edgeZone).coerceIn(0f, 1f)
-                return -(minSpeed + (maxSpeed - minSpeed) * (fraction * fraction))
-            }
-        }
-        return 0f
+        return ExerciseReorderDefaults.computeEdgeAutoscrollSpeed(
+            draggedTop = draggedTop,
+            bottomProbeY = bottomProbeY,
+            viewportStart = viewportStart,
+            viewportEnd = viewportEnd,
+            edgeZone = edgeZone,
+            minSpeed = minSpeed,
+            maxSpeed = maxSpeed,
+            allowDown = allowDown,
+            allowUp = allowUp,
+            canScrollForward = listState.canScrollForward,
+            canScrollBackward = listState.canScrollBackward,
+        )
     }
 
     private fun evaluateSwap(preferredDirection: Int): Boolean {
@@ -286,7 +289,7 @@ internal class SessionExerciseReorderState(
         if (currentIndex < 0) return false
 
         val spacing = layoutInfo.mainAxisItemSpacing.toFloat()
-        val hysteresisPx = with(density) { SWAP_HYSTERESIS_DP.dp.toPx() }
+        val hysteresisPx = with(density) { ExerciseReorderDefaults.SWAP_HYSTERESIS_DP.dp.toPx() }
         val minVisibleSlotPx = with(density) { MIN_DRAGGED_SLOT_VISIBLE_DP.dp.toPx() }
         val draggedTop = draggedInfo.offset + dragOffsetY
         val draggedCenter = draggedTop + draggedInfo.size / 2f
@@ -300,7 +303,7 @@ internal class SessionExerciseReorderState(
                     val newSlotTop = draggedInfo.offset + nextInfo.size + spacing
                     val keepsDraggedVisible =
                         newSlotTop <= layoutInfo.viewportEndOffset - minVisibleSlotPx || !listState.canScrollForward
-                    val hysteresis = minOf(hysteresisPx, nextInfo.size * SWAP_HYSTERESIS_FRACTION)
+                    val hysteresis = ExerciseReorderDefaults.swapHysteresisPx(nextInfo.size.toFloat(), hysteresisPx)
                     val threshold = nextInfo.offset + nextInfo.size / 2f + hysteresis
                     if (keepsDraggedVisible && draggedCenter > threshold) {
                         (currentIndex + 1) to -(nextInfo.size + spacing)
@@ -313,7 +316,7 @@ internal class SessionExerciseReorderState(
                     val newSlotBottom = prevInfo.offset + draggedInfo.size
                     val keepsDraggedVisible =
                         newSlotBottom >= layoutInfo.viewportStartOffset + minVisibleSlotPx || !listState.canScrollBackward
-                    val hysteresis = minOf(hysteresisPx, prevInfo.size * SWAP_HYSTERESIS_FRACTION)
+                    val hysteresis = ExerciseReorderDefaults.swapHysteresisPx(prevInfo.size.toFloat(), hysteresisPx)
                     val threshold = prevInfo.offset + prevInfo.size / 2f - hysteresis
                     if (keepsDraggedVisible && draggedCenter < threshold) {
                         (currentIndex - 1) to (prevInfo.size + spacing)
@@ -347,10 +350,7 @@ internal class SessionExerciseReorderState(
                 settlingOffset.snapTo(startOffset)
                 settlingOffset.animateTo(
                     targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
+                    animationSpec = ExerciseReorderDefaults.SettleSpring,
                 )
             } finally {
                 if (settlingId == exerciseId) {
@@ -362,17 +362,8 @@ internal class SessionExerciseReorderState(
 
     companion object {
         private const val EXERCISE_KEY_PREFIX = "exercise-"
-        private const val EDGE_ZONE_DP = 80f
-        private const val EDGE_ZONE_VIEWPORT_FRACTION = 0.20f
-        private const val HANDLE_CENTER_OFFSET_DP = 36f
-        private const val BOTTOM_PROBE_EXTRA_DP = 24f
-        private const val MIN_AUTOSCROLL_DP_PER_SEC = 220f
-        private const val MAX_AUTOSCROLL_DP_PER_SEC = 1050f
-        private const val SWAP_HYSTERESIS_DP = 8f
-        private const val SWAP_HYSTERESIS_FRACTION = 0.15f
         private const val MIN_DRAGGED_SLOT_VISIBLE_DP = 24f
         private const val MAX_PENDING_LAYOUT_FRAMES = 10
-        private const val MAX_FRAME_DT_SECONDS = 0.05f
 
         fun exerciseKey(id: Long): String = "$EXERCISE_KEY_PREFIX$id"
     }

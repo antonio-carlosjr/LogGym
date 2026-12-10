@@ -14,16 +14,18 @@ class UiOperation(private val scope: CoroutineScope, private val persistence: co
     val failed = failure.asStateFlow()
     fun dismissError() { failure.value = false }
 
-    fun launch(action: suspend () -> Unit) {
-        if (!persistence.canEdit || working.value) return
+    fun launch(action: suspend () -> Unit): Boolean {
+        if (!persistence.canEdit || working.value) return false
         working.value = true
         failure.value = false
-        persistence.command(scope, generationContext) {
+        val started = persistence.command(scope, generationContext) {
             try { action() }
             catch (error: Exception) {
                 if (error is CancellationException) throw error
                 failure.value = true
             } finally { working.value = false }
-        } ?: run { working.value = false }
+        } != null
+        if (!started) working.value = false
+        return started
     }
 }
