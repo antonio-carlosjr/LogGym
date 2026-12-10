@@ -1,25 +1,35 @@
 package com.loggym.ui.plans
 
 import androidx.lifecycle.SavedStateHandle
-import com.loggym.ui.util.UiOperation
-import kotlinx.coroutines.flow.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.loggym.domain.backup.PersistenceCoordinator
 import com.loggym.domain.model.Exercise
+import com.loggym.domain.model.ExerciseTarget
 import com.loggym.domain.model.Plan
+import com.loggym.domain.model.Session
+import com.loggym.domain.model.SessionStatus
 import com.loggym.domain.model.Workout
 import com.loggym.domain.model.WorkoutExercise
 import com.loggym.domain.repository.ExerciseRepository
 import com.loggym.domain.repository.PlanRepository
+import com.loggym.domain.repository.SessionRepository
+import com.loggym.ui.util.UiOperation
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 sealed interface PlanEditorUiState {
@@ -31,6 +41,35 @@ sealed interface PlanEditorUiState {
     data object NotFound : PlanEditorUiState
 
     data class Loaded(val plan: Plan) : PlanEditorUiState
+}
+
+/** Alteração salva no plano que pode ser replicada opcionalmente ao rascunho da mesma divisão (UX-FB-05). */
+sealed interface DraftSyncChange {
+    data class AddExercise(
+        val exerciseId: Long,
+        val exerciseName: String,
+        val target: ExerciseTarget,
+    ) : DraftSyncChange
+
+    data class UpdateExerciseTarget(
+        val exerciseId: Long,
+        val exerciseName: String,
+        val target: ExerciseTarget,
+    ) : DraftSyncChange
+
+    data class RemoveExercise(
+        val exerciseId: Long,
+        val exerciseName: String,
+        val completedSetsCount: Int,
+    ) : DraftSyncChange
+
+    data class ReorderExercises(
+        val orderedExerciseIds: List<Long>,
+    ) : DraftSyncChange
+
+    data class RenameWorkout(
+        val newName: String,
+    ) : DraftSyncChange
 }
 
 sealed interface PlanEditorDialog {
@@ -59,21 +98,28 @@ sealed interface PlanEditorDialog {
         val form: TargetForm = TargetForm(),
         val error: TargetFormError? = null,
     ) : PlanEditorDialog
+
+    /** UX-FB-05: pergunta se a alteração na mesma divisão do rascunho deve valer também para o treino atual. */
+    data class ApplyToDraft(
+        val sessionId: Long,
+        val workoutName: String,
+        val change: DraftSyncChange,
+    ) : PlanEditorDialog
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlanEditorViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val planRepository: PlanRepository,
     exerciseRepository: ExerciseRepository,
-    persistence: com.loggym.domain.backup.PersistenceCoordinator = com.loggym.domain.backup.PersistenceCoordinator(),
+    persistence: PersistenceCoordinator = PersistenceCoordinator(),
+    private val sessionRepository: SessionRepository? = null,
 ) : ViewModel() {
     private val operations = UiOperation(viewModelScope, persistence)
     val busy = operations.busy
     val operationFailed = operations.failed
     fun dismissError() = operations.dismissError()
-
 
     /** Argumentos da rota tipada `PlanEditorRoute(planId, focusWorkoutId)`. */
     private val planId: Long = checkNotNull(savedStateHandle["planId"])
@@ -97,7 +143,8 @@ class PlanEditorViewModel @Inject constructor(
 
     private val _dialog = MutableStateFlow<PlanEditorDialog?>(
         savedStateHandle.get<Long>("pickerWorkout")?.takeIf { savedStateHandle.get<Boolean>("pickerSuspended") != true }
-            ?.let { PlanEditorDialog.PickExercise(it, savedStateHandle["pickerQuery"] ?: "") })
+            ?.let { PlanEditorDialog.PickExercise(it, savedStateHandle["pickerQuery"] ?: "") },
+    )
     val dialog: StateFlow<PlanEditorDialog?> = _dialog.asStateFlow()
 
     private val plan: Plan? get() = (uiState.value as? PlanEditorUiState.Loaded)?.plan
@@ -152,11 +199,23 @@ class PlanEditorViewModel @Inject constructor(
             _dialog.value = dialog.copy(showBlankError = true)
             return
         }
-        launchAndClose {
+        val trimmed = dialog.name.trim()
+        operations.launch {
             if (dialog.workoutId == null) {
                 planRepository.addWorkout(planId, dialog.name)
+                _dialog.value = null
             } else {
                 planRepository.renameWorkout(dialog.workoutId, dialog.name)
+                val draft = activeDraftForWorkout(dialog.workoutId)
+                _dialog.value = if (draft != null && draft.workoutName != trimmed) {
+                    PlanEditorDialog.ApplyToDraft(
+                        sessionId = draft.id,
+                        workoutName = trimmed,
+                        change = DraftSyncChange.RenameWorkout(trimmed),
+                    )
+                } else {
+                    null
+                }
             }
         }
     }
@@ -252,11 +311,67 @@ class PlanEditorViewModel @Inject constructor(
         val dialog = _dialog.value as? PlanEditorDialog.Target ?: return
         when (val result = dialog.form.validate()) {
             is TargetFormResult.Invalid -> _dialog.value = dialog.copy(error = result.error)
-            is TargetFormResult.Valid -> launchAndClose {
-                if (dialog.workoutExerciseId == null) {
-                    planRepository.addExerciseToWorkout(dialog.workoutId, dialog.exerciseId, result.target)
-                } else {
-                    planRepository.updateWorkoutExercise(dialog.workoutExerciseId, result.target)
+            is TargetFormResult.Valid -> {
+                val workout = plan?.workouts?.firstOrNull { it.id == dialog.workoutId }
+                val previousTarget = dialog.workoutExerciseId?.let { id ->
+                    workout?.exercises?.firstOrNull { it.id == id }?.target
+                }
+                operations.launch {
+                    if (dialog.workoutExerciseId == null) {
+                        planRepository.addExerciseToWorkout(dialog.workoutId, dialog.exerciseId, result.target)
+                        val draft = activeDraftForWorkout(dialog.workoutId)
+                        _dialog.value = draft?.let { activeDraft ->
+                            val matching = activeDraft.exercises.filter {
+                                it.exerciseId == dialog.exerciseId && it.trackingType == result.target.trackingType
+                            }
+                            when {
+                                matching.isEmpty() -> PlanEditorDialog.ApplyToDraft(
+                                    sessionId = activeDraft.id,
+                                    workoutName = workout?.name ?: activeDraft.workoutName,
+                                    change = DraftSyncChange.AddExercise(
+                                        exerciseId = dialog.exerciseId,
+                                        exerciseName = dialog.exerciseName,
+                                        target = result.target,
+                                    ),
+                                )
+                                matching.any { it.target != result.target } -> PlanEditorDialog.ApplyToDraft(
+                                    sessionId = activeDraft.id,
+                                    workoutName = workout?.name ?: activeDraft.workoutName,
+                                    change = DraftSyncChange.UpdateExerciseTarget(
+                                        exerciseId = dialog.exerciseId,
+                                        exerciseName = dialog.exerciseName,
+                                        target = result.target,
+                                    ),
+                                )
+                                else -> null
+                            }
+                        }
+                    } else {
+                        planRepository.updateWorkoutExercise(dialog.workoutExerciseId, result.target)
+                        val draft = if (previousTarget != result.target) {
+                            activeDraftForWorkout(dialog.workoutId)
+                        } else {
+                            null
+                        }
+                        val hasDifferentTargetInDraft = draft?.exercises?.any {
+                            it.exerciseId == dialog.exerciseId &&
+                                it.trackingType == result.target.trackingType &&
+                                it.target != result.target
+                        } == true
+                        _dialog.value = if (draft != null && hasDifferentTargetInDraft) {
+                            PlanEditorDialog.ApplyToDraft(
+                                sessionId = draft.id,
+                                workoutName = workout?.name ?: draft.workoutName,
+                                change = DraftSyncChange.UpdateExerciseTarget(
+                                    exerciseId = dialog.exerciseId,
+                                    exerciseName = dialog.exerciseName,
+                                    target = result.target,
+                                ),
+                            )
+                        } else {
+                            null
+                        }
+                    }
                 }
             }
         }
@@ -264,20 +379,108 @@ class PlanEditorViewModel @Inject constructor(
 
     /** RF-47. */
     fun removeExercise(item: WorkoutExercise) {
-        operations.launch { planRepository.removeExerciseFromWorkout(item.id) }
+        val owningWorkout = plan?.workouts?.firstOrNull { workout ->
+            workout.exercises.any { it.id == item.id }
+        }
+        operations.launch {
+            planRepository.removeExerciseFromWorkout(item.id)
+            if (owningWorkout != null) {
+                val draft = activeDraftForWorkout(owningWorkout.id)
+                val matching = draft?.exercises?.filter { it.exerciseId == item.exercise.id }.orEmpty()
+                if (draft != null && matching.isNotEmpty()) {
+                    _dialog.value = PlanEditorDialog.ApplyToDraft(
+                        sessionId = draft.id,
+                        workoutName = owningWorkout.name,
+                        change = DraftSyncChange.RemoveExercise(
+                            exerciseId = item.exercise.id,
+                            exerciseName = item.exercise.name,
+                            completedSetsCount = matching.sumOf { it.completedSetCount },
+                        ),
+                    )
+                }
+            }
+        }
     }
 
     /** RF-48. */
     fun moveExercise(workout: Workout, item: WorkoutExercise, offset: Int) {
         val reordered = workout.exercises.moved(workout.exercises.indexOfFirst { it.id == item.id }, offset) ?: return
-        operations.launch { planRepository.reorderWorkoutExercises(reordered.map { it.id }) }
+        val orderedIds = reordered.map { it.id }
+        val orderedExerciseIds = reordered.map { it.exercise.id }
+        operations.launch {
+            planRepository.reorderWorkoutExercises(orderedIds)
+            promptDraftReorderIfNeeded(workout.id, workout.name, orderedExerciseIds)
+        }
     }
 
     /** Ordem final do arraste; ignora listas que não correspondam aos exercícios atuais da divisão. */
-    fun reorderExercises(workoutId: Long, orderedIds: List<Long>) {
-        val current = plan?.workouts?.firstOrNull { it.id == workoutId }?.exercises?.map { it.id } ?: return
-        if (orderedIds == current || orderedIds.size != current.size || orderedIds.toSet() != current.toSet()) return
-        operations.launch { planRepository.reorderWorkoutExercises(orderedIds) }
+    fun reorderExercises(workoutId: Long, orderedIds: List<Long>): Boolean {
+        val workout = plan?.workouts?.firstOrNull { it.id == workoutId } ?: return false
+        val current = workout.exercises.map { it.id }
+        if (orderedIds == current || orderedIds.size != current.size || orderedIds.toSet() != current.toSet()) return false
+        val byId = workout.exercises.associateBy { it.id }
+        val orderedExerciseIds = orderedIds.map { byId.getValue(it).exercise.id }
+        return operations.launch {
+            planRepository.reorderWorkoutExercises(orderedIds)
+            promptDraftReorderIfNeeded(workoutId, workout.name, orderedExerciseIds)
+        }
+    }
+
+    /** UX-FB-05: aplica ao rascunho atual a mudança já salva no plano. */
+    fun confirmApplyToDraft() {
+        val prompt = _dialog.value as? PlanEditorDialog.ApplyToDraft ?: return
+        val repo = sessionRepository ?: run {
+            _dialog.value = null
+            return
+        }
+        launchAndClose {
+            when (val change = prompt.change) {
+                is DraftSyncChange.AddExercise ->
+                    repo.addExerciseToSession(prompt.sessionId, change.exerciseId, change.target)
+                is DraftSyncChange.UpdateExerciseTarget ->
+                    repo.updateExerciseTargetInDraft(prompt.sessionId, change.exerciseId, change.target)
+                is DraftSyncChange.RemoveExercise ->
+                    repo.removeExerciseFromDraft(prompt.sessionId, change.exerciseId)
+                is DraftSyncChange.ReorderExercises ->
+                    repo.reorderDraftExercisesByExerciseIds(prompt.sessionId, change.orderedExerciseIds)
+                is DraftSyncChange.RenameWorkout ->
+                    repo.renameDraftWorkout(prompt.sessionId, change.newName)
+            }
+        }
+    }
+
+    private suspend fun activeDraftForWorkout(workoutId: Long): Session? = runCatching {
+        sessionRepository?.observeDraft()?.first()?.takeIf {
+            it.status == SessionStatus.DRAFT && it.sourceWorkoutId == workoutId
+        }
+    }.getOrElse { error ->
+        if (error is CancellationException) throw error
+        null
+    }
+
+    private suspend fun promptDraftReorderIfNeeded(
+        workoutId: Long,
+        workoutName: String,
+        orderedExerciseIds: List<Long>,
+    ) {
+        val draft = activeDraftForWorkout(workoutId) ?: return
+        if (draft.exercises.size < 2) return
+        val remaining = draft.exercises.toMutableList()
+        val reordered = buildList {
+            orderedExerciseIds.forEach { exerciseId ->
+                val matches = remaining.filter { it.exerciseId == exerciseId }
+                addAll(matches)
+                remaining.removeAll(matches)
+            }
+            addAll(remaining)
+        }
+        if (reordered.map { it.id } != draft.exercises.map { it.id }) {
+            _dialog.value = PlanEditorDialog.ApplyToDraft(
+                sessionId = draft.id,
+                workoutName = workoutName,
+                change = DraftSyncChange.ReorderExercises(orderedExerciseIds),
+            )
+        }
     }
 
     private fun launchAndClose(action: suspend () -> Unit) {
