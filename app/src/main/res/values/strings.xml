@@ -315,4 +315,17 @@
         <item quantity="one">%1$d série</item>
         <item quantity="other">%1$d séries</item>
     </plurals>
+    <string name="session_exercise_added">Exercício adicionado ao treino.</string>
+    <string name="plan_apply_to_draft_title">Aplicar ao treino em andamento?</string>
+    <string name="plan_apply_to_draft_confirm">Aplicar ao treino</string>
+    <string name="plan_apply_to_draft_dismiss">Só no plano</string>
+    <string name="plan_apply_to_draft_add">%1$s foi adicionado à divisão %2$s. Deseja incluir esse exercício também no treino atual?</string>
+    <string name="plan_apply_to_draft_update">A meta de %1$s foi atualizada na divisão %2$s. Deseja atualizar também no treino atual? Séries já concluídas serão preservadas.</string>
+    <string name="plan_apply_to_draft_remove">%1$s foi removido da divisão %2$s. Deseja removê-lo também do treino atual?</string>
+    <plurals name="plan_apply_to_draft_remove_completed">
+        <item quantity="one">%1$s foi removido da divisão %2$s. Ele já tem %3$d série concluída no treino atual; se aplicar, ela será removida do rascunho.</item>
+        <item quantity="other">%1$s foi removido da divisão %2$s. Ele já tem %3$d séries concluídas no treino atual; se aplicar, elas serão removidas do rascunho.</item>
+    </plurals>
+    <string name="plan_apply_to_draft_reorder">A ordem dos exercícios de %1$s foi alterada. Deseja atualizar a ordem também no treino atual?</string>
+    <string name="plan_apply_to_draft_rename">A divisão foi renomeada para %1$s. Deseja atualizar o nome também no treino atual?</string>
 </resources>

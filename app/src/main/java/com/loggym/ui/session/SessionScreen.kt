@@ -4,8 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +11,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -55,7 +54,12 @@ import com.loggym.R
 import com.loggym.domain.logic.SessionMetrics
 import com.loggym.domain.logic.SessionSummaryMetrics
 import com.loggym.domain.model.*
+import com.loggym.ui.components.ExerciseDragPlaceholder
+import com.loggym.ui.components.ExerciseReorderDefaults
+import com.loggym.ui.components.ExerciseTargetDialog
 import com.loggym.ui.components.LogGymCardDefaults
+import com.loggym.ui.components.PickExerciseDialog
+import com.loggym.ui.exercises.filterExercises
 import com.loggym.ui.history.ExerciseHistorySheet
 import com.loggym.ui.history.ExerciseHistoryViewModel
 import com.loggym.ui.theme.LogGymSpacing
@@ -65,10 +69,17 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewModel(),
-    historyViewModel: ExerciseHistoryViewModel = hiltViewModel()) {
+fun SessionScreen(
+    onBack: () -> Unit,
+    onCreateExercise: (() -> Unit)? = null,
+    viewModel: SessionViewModel = hiltViewModel(),
+    historyViewModel: ExerciseHistoryViewModel = hiltViewModel(),
+) {
     val resources = LocalResources.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val addExerciseDialog by viewModel.addExerciseDialog.collectAsStateWithLifecycle()
+    val library by viewModel.library.collectAsStateWithLifecycle()
+    val libraryFailed by viewModel.libraryFailed.collectAsStateWithLifecycle()
     val history by historyViewModel.uiState.collectAsStateWithLifecycle()
     var historyId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -110,8 +121,10 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
     DisposableEffect(reorder) {
         onDispose { reorder.dispose() }
     }
-    LaunchedEffect(state.busy, editingId, historyId, state.dialog) {
-        if (state.busy || editingId != null || historyId != null || state.dialog != null) reorder.cancelDrag()
+    LaunchedEffect(state.busy, editingId, historyId, state.dialog, addExerciseDialog) {
+        if (state.busy || editingId != null || historyId != null || state.dialog != null || addExerciseDialog != null) {
+            reorder.cancelDrag()
+        }
     }
     LaunchedEffect(state.error) {
         if (state.error != null) reorder.clearPendingCommit()
@@ -156,6 +169,16 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                 Icon(Icons.Filled.MoreVert, resources.getString(R.string.session_options))
                             }
                             DropdownMenu(expanded = sessionMenu, onDismissRequest = { sessionMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(resources.getString(R.string.ui_adicionar_exercicio)) },
+                                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                                    onClick = {
+                                        sessionMenu = false
+                                        focus.clearFocus()
+                                        keyboard?.hide()
+                                        viewModel.openAddExercise()
+                                    },
+                                )
                                 DropdownMenuItem(text = { Text(resources.getString(R.string.discard_session_menu)) },
                                     onClick = { sessionMenu = false; viewModel.requestDiscard() })
                             }
@@ -236,12 +259,18 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                         val isSettling = reorder.settlingId == exercise.id
                         val isAnyDragging = reorder.draggedId != null
                         val canReorder = displayedExercises.size > 1 && !state.busy
-                        val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "exercise-drag-elevation")
+                        val elevation by animateDpAsState(
+                            if (isDragging) ExerciseReorderDefaults.DragElevation else 0.dp,
+                            label = "exercise-drag-elevation",
+                        )
                         val itemAlpha by animateFloatAsState(
-                            if (isAnyDragging && !isDragging) 0.58f else 1f,
+                            if (isAnyDragging && !isDragging) ExerciseReorderDefaults.INACTIVE_ITEM_ALPHA else 1f,
                             label = "exercise-drag-dim",
                         )
-                        val itemScale by animateFloatAsState(if (isDragging) 1.015f else 1f, label = "exercise-drag-scale")
+                        val itemScale by animateFloatAsState(
+                            if (isDragging) ExerciseReorderDefaults.DRAG_SCALE else 1f,
+                            label = "exercise-drag-scale",
+                        )
                         val dividerColor = MaterialTheme.colorScheme.outlineVariant
                         val dragHandleDescription = stringResource(R.string.exercise_drag_handle, exercise.name)
                         val moveUpLabel = stringResource(R.string.ui_mover_1_s_para_cima, exercise.name)
@@ -282,20 +311,10 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                 .padding(vertical = LogGymSpacing.medium),
                         ) {
                             if (isDragging) {
-                                // Destaque discreto da posição de destino onde o exercício será solto.
-                                Box(
+                                ExerciseDragPlaceholder(
                                     Modifier
                                         .matchParentSize()
-                                        .testTag("exercise-drag-placeholder-${exercise.id}")
-                                        .background(
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
-                                            RoundedCornerShape(12.dp),
-                                        )
-                                        .border(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
-                                            RoundedCornerShape(12.dp),
-                                        ),
+                                        .testTag("exercise-drag-placeholder-${exercise.id}"),
                                 )
                             }
                             Surface(
@@ -311,13 +330,10 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                                         scaleY = itemScale
                                         alpha = itemAlpha
                                     },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = ExerciseReorderDefaults.DragShape,
                                 color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
                                 shadowElevation = elevation,
-                                border = if (isDragging) BorderStroke(
-                                    1.5.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                                ) else null,
+                                border = if (isDragging) ExerciseReorderDefaults.draggedBorder() else null,
                             ) {
                                 Column(Modifier.fillMaxWidth()) {
                                     Row(
@@ -429,6 +445,26 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
                         }
                     }
                 }
+                item(key = "session-add-exercise") {
+                    OutlinedButton(
+                        onClick = {
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            viewModel.openAddExercise()
+                        },
+                        enabled = !state.busy && reorder.draggedId == null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = LogGymSpacing.small)
+                            .testTag("session-add-exercise"),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Text(
+                            resources.getString(R.string.ui_adicionar_exercicio),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
                 item(key = "session-summary") {
                     val summaryMetrics = remember(session) { SessionMetrics.summarize(session) }
                     SessionSummaryCard(
@@ -498,6 +534,34 @@ fun SessionScreen(onBack: () -> Unit, viewModel: SessionViewModel = hiltViewMode
             })) } },
             dismissButton = { TextButton(onClick = viewModel::dismissDialog, enabled = !state.busy) { Text(resources.getString(R.string.ui_cancelar)) } },
         )
+    }
+    when (val current = addExerciseDialog) {
+        is SessionAddExerciseDialog.PickExercise -> {
+            val alreadyInSession = state.session?.exercises?.mapNotNull { it.exerciseId }?.toSet().orEmpty()
+            PickExerciseDialog(
+                query = current.query,
+                exercises = filterExercises(library, current.query, group = null).filterNot { it.id in alreadyInSession },
+                onQueryChange = viewModel::onAddExerciseQueryChange,
+                onPick = viewModel::pickExerciseToAdd,
+                onDismiss = viewModel::dismissAddExerciseDialog,
+                failed = libraryFailed,
+                onRetry = viewModel::retryLibrary,
+                initialIndex = viewModel.pickerIndex,
+                initialOffset = viewModel.pickerOffset,
+                onPosition = viewModel::rememberPickerPosition,
+                onCreate = onCreateExercise,
+            )
+        }
+        is SessionAddExerciseDialog.Target -> ExerciseTargetDialog(
+            exerciseName = current.exerciseName,
+            form = current.form,
+            error = current.error,
+            confirmEnabled = !state.busy,
+            onChange = viewModel::updateAddExerciseForm,
+            onSave = viewModel::saveAddedExercise,
+            onDismiss = viewModel::dismissAddExerciseDialog,
+        )
+        null -> Unit
     }
 }
 
