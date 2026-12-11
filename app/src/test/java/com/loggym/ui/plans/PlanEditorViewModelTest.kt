@@ -272,6 +272,17 @@ class PlanEditorViewModelTest {
         val workoutA = loaded.workouts.first { it.id == workoutAId }
         val workoutB = loaded.workouts.first { it.id == workoutBId }
 
+        suspend fun awaitApplyPrompt(): PlanEditorDialog.ApplyToDraft {
+            val prompt = syncedVm.dialog.awaitFirst { it is PlanEditorDialog.ApplyToDraft } as PlanEditorDialog.ApplyToDraft
+            syncedVm.busy.awaitFirst { !it }
+            return prompt
+        }
+
+        suspend fun awaitDialogClosed() {
+            syncedVm.dialog.awaitFirst { it == null }
+            syncedVm.busy.awaitFirst { !it }
+        }
+
         // 1) Alteração em OUTRA divisão (Pull) NÃO exibe prompt de sincronização.
         syncedVm.openRenameWorkout(workoutB)
         syncedVm.onWorkoutNameChange("Costas")
@@ -285,7 +296,7 @@ class PlanEditorViewModelTest {
         syncedVm.pickExercise(ex3)
         syncedVm.updateTargetForm { it.withDefault() }
         syncedVm.saveTarget()
-        val addPrompt = syncedVm.dialog.awaitFirst { it is PlanEditorDialog.ApplyToDraft } as PlanEditorDialog.ApplyToDraft
+        val addPrompt = awaitApplyPrompt()
         assertTrue(addPrompt.change is DraftSyncChange.AddExercise)
         assertEquals(started.sessionId, addPrompt.sessionId)
         syncedVm.dismissDialog() // "Só no plano"
@@ -300,10 +311,10 @@ class PlanEditorViewModelTest {
         syncedVm.openEditTarget(updatedWorkoutA, itemEx1)
         syncedVm.updateTargetForm { it.copy(sets = "4", repMin = "6", repMax = "10") }
         syncedVm.saveTarget()
-        val updatePrompt = syncedVm.dialog.awaitFirst { it is PlanEditorDialog.ApplyToDraft } as PlanEditorDialog.ApplyToDraft
+        val updatePrompt = awaitApplyPrompt()
         assertTrue(updatePrompt.change is DraftSyncChange.UpdateExerciseTarget)
         syncedVm.confirmApplyToDraft()
-        syncedVm.dialog.awaitFirst { it == null }
+        awaitDialogClosed()
         val draftAfterUpdate = sessions.observeDraft().awaitFirst { it != null && it.exercises[0].target.targetSets == 4 }!!
         assertEquals(4, draftAfterUpdate.exercises[0].sets.size)
         assertTrue(draftAfterUpdate.exercises[0].sets[0].isCompleted)
@@ -314,10 +325,10 @@ class PlanEditorViewModelTest {
         } as PlanEditorUiState.Loaded).plan
         val itemsForReorder = planForReorder.workouts.first { it.id == workoutAId }.exercises
         assertTrue(syncedVm.reorderExercises(workoutAId, listOf(itemsForReorder[1].id, itemsForReorder[0].id, itemsForReorder[2].id)))
-        val reorderPrompt = syncedVm.dialog.awaitFirst { it is PlanEditorDialog.ApplyToDraft } as PlanEditorDialog.ApplyToDraft
+        val reorderPrompt = awaitApplyPrompt()
         assertTrue(reorderPrompt.change is DraftSyncChange.ReorderExercises)
         syncedVm.confirmApplyToDraft()
-        syncedVm.dialog.awaitFirst { it == null }
+        awaitDialogClosed()
         val draftAfterReorder = sessions.observeDraft().awaitFirst { it != null && it.exercises[0].exerciseId == ex2.id }!!
         assertEquals(listOf(ex2.id, ex1.id), draftAfterReorder.exercises.map { it.exerciseId })
 
@@ -325,10 +336,10 @@ class PlanEditorViewModelTest {
         syncedVm.openRenameWorkout(planForReorder.workouts.first { it.id == workoutAId })
         syncedVm.onWorkoutNameChange("Empurrar")
         syncedVm.saveWorkoutName()
-        val renamePrompt = syncedVm.dialog.awaitFirst { it is PlanEditorDialog.ApplyToDraft } as PlanEditorDialog.ApplyToDraft
+        val renamePrompt = awaitApplyPrompt()
         assertEquals(DraftSyncChange.RenameWorkout("Empurrar"), renamePrompt.change)
         syncedVm.confirmApplyToDraft()
-        syncedVm.dialog.awaitFirst { it == null }
+        awaitDialogClosed()
         assertEquals("Empurrar", sessions.observeDraft().awaitFirst { it != null && it.workoutName == "Empurrar" }!!.workoutName)
 
         // 6) Remover ex1 pergunta informando séries concluídas -> "Aplicar ao treino" remove do rascunho.
@@ -337,12 +348,12 @@ class PlanEditorViewModelTest {
         } as PlanEditorUiState.Loaded).plan
         val ex1ToRemove = planForRemove.workouts.first { it.id == workoutAId }.exercises.first { it.exercise.id == ex1.id }
         syncedVm.removeExercise(ex1ToRemove)
-        val removePrompt = syncedVm.dialog.awaitFirst { it is PlanEditorDialog.ApplyToDraft } as PlanEditorDialog.ApplyToDraft
+        val removePrompt = awaitApplyPrompt()
         val removeChange = removePrompt.change as DraftSyncChange.RemoveExercise
         assertEquals(ex1.id, removeChange.exerciseId)
         assertEquals(1, removeChange.completedSetsCount)
         syncedVm.confirmApplyToDraft()
-        syncedVm.dialog.awaitFirst { it == null }
+        awaitDialogClosed()
         val draftAfterRemove = sessions.observeDraft().awaitFirst { it != null && it.exercises.size == 1 }!!
         assertEquals(listOf(ex2.id), draftAfterRemove.exercises.map { it.exerciseId })
     }
