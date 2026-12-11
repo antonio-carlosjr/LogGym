@@ -49,4 +49,25 @@ class SettingsViewModelTest {
         assertFalse(ThemeMode.LIGHT.isDark(true))
         assertEquals(ThemeMode.SYSTEM, ThemeMode.fromKey("future-mode"))
     }
+
+    @Test fun restSoundPreferenceDefaultsEnabledAndRetriesAfterFailure() = runTest {
+        var fail = true
+        val preferences = object : FakeUserPreferences() {
+            override suspend fun setRestSoundEnabled(enabled: Boolean) {
+                if (fail) throw java.io.IOException()
+                super.setRestSoundEnabled(enabled)
+            }
+        }
+        val vm = SettingsViewModel(preferences)
+        assertTrue(vm.uiState.awaitFirst { it.settings != null }.settings!!.restSoundEnabled)
+        vm.setRestSound(false)
+        vm.operationFailed.awaitFirst { it }
+        vm.busy.awaitFirst { !it }
+        assertTrue(vm.uiState.awaitFirst { it.settings != null }.settings!!.restSoundEnabled)
+        fail = false
+        vm.setRestSound(false)
+        assertFalse(vm.uiState.awaitFirst { it.settings?.restSoundEnabled == false }.settings!!.restSoundEnabled)
+        vm.setRestSound(true)
+        assertTrue(vm.uiState.awaitFirst { it.settings?.restSoundEnabled == true }.settings!!.restSoundEnabled)
+    }
 }

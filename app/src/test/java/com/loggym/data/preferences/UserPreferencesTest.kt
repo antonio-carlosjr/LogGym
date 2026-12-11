@@ -33,7 +33,9 @@ class UserPreferencesTest {
         assertFalse(first.onboardingCompleted.first())
         assertEquals(com.loggym.domain.model.UserSettings(), first.settings.first())
         assertFalse(first.settings.first().autoCompleteEnabled)
+        assertTrue(first.settings.first().restSoundEnabled)
         first.setAutoCompleteEnabled(true)
+        first.setRestSoundEnabled(false)
         first.setThemeMode(com.loggym.domain.model.ThemeMode.DARK)
         first.setPrefillEnabled(false)
         first.setOnboardingCompleted()
@@ -42,5 +44,6 @@ class UserPreferencesTest {
         assertEquals(com.loggym.domain.model.ThemeMode.DARK, reopened.settings.first().themeMode)
         assertFalse(reopened.settings.first().prefillEnabled)
         assertTrue(reopened.settings.first().autoCompleteEnabled)
+        assertFalse(reopened.settings.first().restSoundEnabled)
     }
 }
