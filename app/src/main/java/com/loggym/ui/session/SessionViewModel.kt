@@ -12,6 +12,8 @@ import com.loggym.domain.repository.DraftTimerStore
 import com.loggym.domain.repository.ExerciseRepository
 import com.loggym.domain.repository.InMemoryDraftTimerStore
 import com.loggym.domain.repository.SessionRepository
+import com.loggym.domain.rest.NoOpRestTimerController
+import com.loggym.domain.rest.RestTimerController
 import com.loggym.ui.plans.TargetForm
 import com.loggym.ui.plans.TargetFormError
 import com.loggym.ui.plans.TargetFormResult
@@ -59,6 +61,8 @@ data class SetEntry(
 
 enum class SessionDialog { FINISH, DISCARD, CLEAR_EXERCISE, REMOVE_EXERCISE }
 
+enum class SessionExitOutcome { BACK, FINISHED, DISCARDED }
+
 sealed interface SessionAddExerciseDialog {
     /** UX-FB-04: seleção de exercício livre da biblioteca para o treino em andamento. */
     data class PickExercise(val query: String = "") : SessionAddExerciseDialog
@@ -86,6 +90,8 @@ data class SessionUiState(
     val remainingSeconds: Long? = null,
     val elapsedSeconds: Long = 0L,
     val exitReady: Boolean = false,
+    val exitOutcome: SessionExitOutcome? = null,
+    val requestNotificationPermission: Boolean = false,
     val autoCompleteEnabled: Boolean = false,
     val preferenceError: Int? = null,
     val autoCompleting: Set<Long> = emptySet(),
@@ -107,6 +113,7 @@ class SessionViewModel @Inject constructor(
     private val draftTimerStore: DraftTimerStore = InMemoryDraftTimerStore(),
     private val exerciseRepository: ExerciseRepository? = null,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val restTimerController: RestTimerController = NoOpRestTimerController,
 ) : ViewModel() {
     private val persistenceContext = persistence.context()
 
@@ -304,6 +311,7 @@ class SessionViewModel @Inject constructor(
 
     private val backupRegistration = persistence.register(com.loggym.domain.backup.PendingWrites { prepareSnapshot() })
     override fun onCleared() {
+        restTimerController.onSessionScreenVisibilityChanged(false)
         backupRegistration.close()
         if (!timerTerminated && !timerPausedForExit && !state.value.exitReady) {
             val record = timerRecord
@@ -329,7 +337,29 @@ class SessionViewModel @Inject constructor(
             state.update { it.copy(busy = false) }; mutex.unlock(lease); throw error
         }
     }
-    init { observe(); retryPreference() }
+    init {
+        observe()
+        retryPreference()
+        observeRestCompletionFeedback()
+    }
+
+    private fun observeRestCompletionFeedback() {
+        viewModelScope.launch {
+            restTimerController.pendingCompletionFeedback.collect { event ->
+                if (event != null) {
+                    val currentSessionId = state.value.session?.id
+                    if (currentSessionId == null || currentSessionId == event.sessionId) {
+                        restTimerController.consumeCompletionFeedback(event.key)
+                        state.update { it.copy(message = R.string.rest_completed_feedback) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun notificationPermissionPromptHandled() {
+        state.update { it.copy(requestNotificationPermission = false) }
+    }
 
     private fun observe() {
         observationFailed = false
@@ -417,6 +447,7 @@ class SessionViewModel @Inject constructor(
     }
 
     fun setActive(active: Boolean) {
+        restTimerController.onSessionScreenVisibilityChanged(active)
         ticker?.cancel()
         if (active) ticker = viewModelScope.launch(persistenceContext) {
             while (isActive) { tick(); delay(1_000) }
@@ -431,6 +462,15 @@ class SessionViewModel @Inject constructor(
     private fun tick() {
         val now = clock.instant()
         val session = state.value.session
+        var promptNotifications = false
+        if (session != null) {
+            restTimerController.onRestObserved(session.id, session.workoutName, session.restTimer)
+            val hasActiveRest = session.restTimer?.remaining(now)?.isZero == false
+            if (hasActiveRest && restTimerController.shouldRequestNotificationPermission()) {
+                restTimerController.onNotificationPermissionRequested()
+                promptNotifications = true
+            }
+        }
         // Derivado do instante persistido: recomposição/retomada não reexibe aviso antigo.
         val timer = session?.restTimer?.takeIf { now.isBefore(it.endsAt.plusSeconds(5)) }
         val remaining = timer?.remaining(now)
@@ -441,7 +481,13 @@ class SessionViewModel @Inject constructor(
             }
             record?.elapsedSeconds(now.toEpochMilli()) ?: 0L
         } ?: 0L
-        state.update { it.copy(remainingSeconds = seconds, elapsedSeconds = elapsed) }
+        state.update {
+            it.copy(
+                remainingSeconds = seconds,
+                elapsedSeconds = elapsed,
+                requestNotificationPermission = it.requestNotificationPermission || promptNotifications,
+            )
+        }
     }
 
     fun edit(setId: Long, transform: (SetEntry) -> SetEntry) {
@@ -585,7 +631,19 @@ class SessionViewModel @Inject constructor(
         reorderExercises(ids)
     }
 
-    fun skipRest() = operation { state.value.session?.let { repository.skipRest(it.id) } }
+    fun skipRest() = operation {
+        val session = state.value.session ?: return@operation
+        val hadActiveRest = session.restTimer?.remaining(clock.instant())?.isZero == false ||
+            (state.value.remainingSeconds ?: 0L) > 0L
+        repository.skipRest(session.id)
+        state.update {
+            it.copy(
+                session = it.session?.copy(restTimer = null),
+                remainingSeconds = null,
+                message = if (hadActiveRest) R.string.rest_skipped_feedback else it.message,
+            )
+        }
+    }
 
     fun requestClearExercise(id: Long) {
         if (persistence.canEdit && !state.value.busy && state.value.session?.exercises?.any { it.id == id } == true) {
@@ -672,7 +730,7 @@ class SessionViewModel @Inject constructor(
             timerPausedForExit = true
             try {
                 pauseDraftTimer()
-                state.update { it.copy(exitReady = true) }
+                state.update { it.copy(exitReady = true, exitOutcome = SessionExitOutcome.BACK) }
             } catch (error: Throwable) {
                 timerPausedForExit = false
                 throw error
@@ -699,7 +757,7 @@ class SessionViewModel @Inject constructor(
         when (repository.finishSession(id)) {
             FinishSessionResult.Finished -> {
                 clearDraftTimer(id)
-                state.update { it.copy(exitReady = true, dialog = null) }
+                state.update { it.copy(exitReady = true, exitOutcome = SessionExitOutcome.FINISHED, dialog = null) }
             }
             FinishSessionResult.NoCompletedSets -> state.update { it.copy(message = R.string.session_mark_one, dialog = null) }
             FinishSessionResult.NotADraft -> error("O treino não está mais em andamento.")
@@ -715,9 +773,13 @@ class SessionViewModel @Inject constructor(
         val id = state.value.session?.id ?: return@operation
         check(repository.discardSession(id)) { "O treino não está mais em andamento." }
         clearDraftTimer(id)
-        state.update { it.copy(entries = emptyMap(), dialog = null, exitReady = true) }
+        state.update { it.copy(entries = emptyMap(), dialog = null, exitReady = true, exitOutcome = SessionExitOutcome.DISCARDED) }
     }
-    fun messageShown() { state.update { it.copy(message = null) } }
+    fun messageShown(shownMessage: Int? = null) {
+        state.update { current ->
+            if (shownMessage == null || current.message == shownMessage) current.copy(message = null) else current
+        }
+    }
 
     companion object {
         private const val KEY_PICKER_OPEN = "sessionPickerOpen"
