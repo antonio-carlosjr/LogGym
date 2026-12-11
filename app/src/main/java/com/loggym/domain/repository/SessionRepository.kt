@@ -53,6 +53,9 @@ interface SessionRepository {
     /** UX-FB-05: remove o exercício do rascunho em andamento. */
     suspend fun removeExerciseFromDraft(sessionId: Long, exerciseId: Long): Boolean
 
+    /** Remove uma ocorrência de exercício apenas do rascunho em andamento, sem alterar o plano. */
+    suspend fun removeSessionExercise(sessionId: Long, sessionExerciseId: Long): Boolean
+
     /** UX-FB-05: reordena os exercícios do rascunho conforme a divisão, mantendo exercícios livres ao final. */
     suspend fun reorderDraftExercisesByExerciseIds(sessionId: Long, orderedExerciseIds: List<Long>): Boolean
 

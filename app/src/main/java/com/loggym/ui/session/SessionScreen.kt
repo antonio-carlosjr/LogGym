@@ -12,7 +12,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -159,9 +161,12 @@ fun SessionScreen(
                     }
                 }, actions = {
                     if (state.session != null) {
-                        // Desabilitado com diálogo aberto: o botão de confirmação é o único "Finalizar" ativo.
-                        TextButton(onClick = viewModel::requestFinish, enabled = !state.busy && state.dialog == null,
-                            modifier = Modifier.heightIn(min = 48.dp)) {
+                        // Desabilitado com diálogo aberto ou sem exercícios: o botão de confirmação é o único "Finalizar" ativo.
+                        TextButton(
+                            onClick = viewModel::requestFinish,
+                            enabled = !state.busy && state.dialog == null && state.session?.exercises?.isNotEmpty() == true,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text(resources.getString(R.string.ui_finalizar), style = MaterialTheme.typography.titleMedium)
                         }
                         Box {
@@ -408,22 +413,15 @@ fun SessionScreen(
                                                 Icon(Icons.Filled.MoreVert, stringResource(R.string.exercise_options, exercise.name))
                                             }
                                             DropdownMenu(expanded = exerciseMenu, onDismissRequest = { exerciseMenu = false }) {
-                                                if (displayedExercises.size > 1) {
-                                                    DropdownMenuItem(
-                                                        text = { Text(stringResource(R.string.exercise_move_up)) },
-                                                        enabled = exerciseIndex > 0 && !state.busy,
-                                                        onClick = { exerciseMenu = false; viewModel.moveExercise(exercise.id, -1) },
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text(stringResource(R.string.exercise_move_down)) },
-                                                        enabled = exerciseIndex < displayedExercises.lastIndex && !state.busy,
-                                                        onClick = { exerciseMenu = false; viewModel.moveExercise(exercise.id, 1) },
-                                                    )
-                                                }
                                                 DropdownMenuItem(
                                                     text = { Text(stringResource(R.string.clear_exercise_menu)) },
                                                     leadingIcon = { Icon(painterResource(R.drawable.ic_eraser), null) },
                                                     onClick = { exerciseMenu = false; viewModel.requestClearExercise(exercise.id) },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.remove_exercise_menu)) },
+                                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                                    onClick = { exerciseMenu = false; viewModel.requestRemoveExercise(exercise.id) },
                                                 )
                                             }
                                         }
@@ -445,24 +443,39 @@ fun SessionScreen(
                         }
                     }
                 }
-                item(key = "session-add-exercise") {
-                    OutlinedButton(
-                        onClick = {
-                            focus.clearFocus()
-                            keyboard?.hide()
-                            viewModel.openAddExercise()
-                        },
-                        enabled = !state.busy && reorder.draggedId == null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = LogGymSpacing.small)
-                            .testTag("session-add-exercise"),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null)
-                        Text(
-                            resources.getString(R.string.ui_adicionar_exercicio),
-                            modifier = Modifier.padding(start = 8.dp),
+                if (displayedExercises.isEmpty()) {
+                    item(key = "session-empty-exercises") {
+                        SessionEmptyExercisesCard(
+                            enabled = !state.busy,
+                            onAddExercise = {
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                viewModel.openAddExercise()
+                            },
+                            onDiscard = viewModel::requestDiscard,
+                            modifier = Modifier.padding(top = LogGymSpacing.small),
                         )
+                    }
+                } else {
+                    item(key = "session-add-exercise") {
+                        OutlinedButton(
+                            onClick = {
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                viewModel.openAddExercise()
+                            },
+                            enabled = !state.busy && reorder.draggedId == null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = LogGymSpacing.small)
+                                .testTag("session-add-exercise"),
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null)
+                            Text(
+                                resources.getString(R.string.ui_adicionar_exercicio),
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
                     }
                 }
                 item(key = "session-summary") {
@@ -501,34 +514,54 @@ fun SessionScreen(
         key(selectedHistory.id) { ExerciseHistorySheet(selectedHistory.name, history, closeHistory, historyViewModel::more, historyViewModel::retry) }
     }
     state.dialog?.let { dialog ->
+        val removeTarget = state.session?.exercises?.firstOrNull { it.id == state.removeExerciseId }
         AlertDialog(
             onDismissRequest = viewModel::dismissDialog,
             title = { Text(when (dialog) {
                 SessionDialog.CLEAR_EXERCISE -> resources.getString(R.string.clear_exercise_named,
                     state.session?.exercises?.firstOrNull { it.id == state.clearExerciseId }?.name.orEmpty())
+                SessionDialog.REMOVE_EXERCISE -> resources.getString(R.string.remove_exercise_named,
+                    removeTarget?.name.orEmpty())
                 SessionDialog.DISCARD -> resources.getString(R.string.ui_descartar_treino)
                 SessionDialog.FINISH -> resources.getString(R.string.ui_finalizar_treino_2)
             }) },
             text = {
-                if (dialog == SessionDialog.CLEAR_EXERCISE) Column {
-                    Text(stringResource(R.string.clear_exercise_help))
-                    state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-                }
-                else if (dialog == SessionDialog.DISCARD) Text(resources.getString(R.string.ui_o_treino_em_andamento_sera_apagado_e_nao_aparecera_no_historico))
-                else Column {
-                    val pending = state.session?.pendingSetCount ?: 0
-                    if (pending > 0) Text(resources.getQuantityString(R.plurals.pending_sets, pending, pending))
-                    if (state.incompleteCount > 0) Text(resources.getQuantityString(R.plurals.incomplete_sets, state.incompleteCount, state.incompleteCount))
+                when (dialog) {
+                    SessionDialog.CLEAR_EXERCISE -> Column(verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
+                        Text(stringResource(R.string.clear_exercise_help))
+                        state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                    }
+                    SessionDialog.REMOVE_EXERCISE -> Column(verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
+                        Text(stringResource(R.string.remove_exercise_help))
+                        val completedCount = removeTarget?.sets?.count { it.isCompleted } ?: 0
+                        if (completedCount > 0) {
+                            Text(
+                                pluralStringResource(R.plurals.remove_exercise_completed_warning, completedCount, completedCount),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                    }
+                    SessionDialog.DISCARD -> Text(
+                        resources.getString(R.string.ui_o_treino_em_andamento_sera_apagado_e_nao_aparecera_no_historico),
+                    )
+                    SessionDialog.FINISH -> Column {
+                        val pending = state.session?.pendingSetCount ?: 0
+                        if (pending > 0) Text(resources.getQuantityString(R.plurals.pending_sets, pending, pending))
+                        if (state.incompleteCount > 0) Text(resources.getQuantityString(R.plurals.incomplete_sets, state.incompleteCount, state.incompleteCount))
+                    }
                 }
             },
             confirmButton = { TextButton(enabled = !state.busy, onClick = {
                 when (dialog) {
                     SessionDialog.CLEAR_EXERCISE -> viewModel.confirmClearExercise()
+                    SessionDialog.REMOVE_EXERCISE -> viewModel.confirmRemoveExercise()
                     SessionDialog.DISCARD -> viewModel.confirmDiscard()
                     SessionDialog.FINISH -> viewModel.confirmFinish()
                 }
             }) { Text(resources.getString(when (dialog) {
                 SessionDialog.CLEAR_EXERCISE -> R.string.clear_action
+                SessionDialog.REMOVE_EXERCISE -> R.string.remove_action
                 SessionDialog.DISCARD -> R.string.ui_descartar
                 SessionDialog.FINISH -> R.string.ui_finalizar
             })) } },
@@ -761,5 +794,81 @@ private fun SessionMetricItem(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** Estado informativo exibido quando todos os exercícios do treino em andamento foram removidos. */
+@Composable
+private fun SessionEmptyExercisesCard(
+    enabled: Boolean,
+    onAddExercise: () -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("session-empty-exercises-card"),
+        colors = LogGymCardDefaults.colors(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(LogGymSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    text = stringResource(R.string.session_empty_exercises_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+            Text(
+                text = stringResource(R.string.session_empty_exercises_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+            ) {
+                Button(
+                    onClick = onAddExercise,
+                    enabled = enabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("session-empty-add-exercise"),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Text(
+                        text = stringResource(R.string.ui_adicionar_exercicio),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                OutlinedButton(
+                    onClick = onDiscard,
+                    enabled = enabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("session-empty-discard"),
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null)
+                    Text(
+                        text = stringResource(R.string.discard_session_menu),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+        }
     }
 }

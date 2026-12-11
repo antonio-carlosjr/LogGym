@@ -9,14 +9,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import org.junit.Assert.assertNull
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -398,6 +402,118 @@ class PlanReorderFreeExerciseAndDraftSyncTest {
             listOf("Desenvolvimento", "Supino reto"),
             runBlocking { plans.observePlan(planId).first()!!.workouts.first { it.id == workoutAId }.exercises.map { it.exercise.name } },
         )
+    }
+
+    @Test
+    fun sessionRemovesExercisesShowsEmptyStateAllowsAddingOrDiscardingAndUsesDescansoLabel() {
+        val (planId, workoutId) = runBlocking {
+            val planId = plans.createPlan("Plano Sessão")
+            plans.setActivePlan(planId)
+            val workoutId = plans.addWorkout(planId, "Treino Único")
+            val supinoId = addExercise("Supino")
+            addExercise("Tríceps corda")
+            plans.addExerciseToWorkout(workoutId, supinoId, ExerciseTarget.Repetitions(2, 8, 12, Duration.ofSeconds(90)))
+            val started = sessions.startSession(workoutId) as StartSessionResult.Started
+            assertTrue(started.sessionId > 0L)
+            planId to workoutId
+        }
+
+        val sessionVm = models.retain(
+            SessionViewModel(
+                repository = sessions,
+                clock = clock,
+                preferences = preferences,
+                draftTimerStore = draftTimerStore,
+                exerciseRepository = exercisesRepo,
+            ),
+        )
+        val historyVm = models.retain(ExerciseHistoryViewModel(sessions))
+        var exited = false
+
+        compose.setContent {
+            LogGymTheme {
+                SessionScreen(
+                    onBack = { exited = true },
+                    viewModel = sessionVm,
+                    historyViewModel = historyVm,
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Supino").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Capitalização "Descanso" na prescrição do exercício.
+        compose.onNodeWithText("2 × 8–12 · Descanso 1:30").assertIsDisplayed()
+
+        // Adiciona um exercício livre e depois remove ambos pelo menu de três pontos.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session-add-exercise"))
+        compose.onNodeWithTag("session-add-exercise").performClick()
+        compose.onNodeWithText("Tríceps corda").performClick()
+        compose.onNodeWithText("Usar padrão", substring = true).performClick()
+        compose.onNodeWithText("Salvar").performClick()
+        compose.waitUntil(5_000) {
+            runBlocking { sessions.observeDraft().first()?.exercises?.size == 2 }
+        }
+
+        // Menu de três pontos não tem Mover para cima/baixo e possui Remover exercício.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasContentDescription("Mais opções de Tríceps corda"))
+        compose.onNodeWithContentDescription("Mais opções de Tríceps corda").performClick()
+        assertTrue(compose.onAllNodesWithText("Mover para cima").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Mover para baixo").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Remover exercício").performClick()
+        compose.onNodeWithText("Remover Tríceps corda?").assertIsDisplayed()
+        compose.onNodeWithText("Remover").performClick()
+        compose.waitUntil(5_000) {
+            runBlocking { sessions.observeDraft().first()?.exercises?.map { it.name } == listOf("Supino") }
+        }
+
+        // Remove o exercício vindo do plano: tela apresenta estado informativo de sessão sem exercícios.
+        compose.onNodeWithContentDescription("Mais opções de Supino").performClick()
+        compose.onNodeWithText("Remover exercício").performClick()
+        compose.onNodeWithText("Remover Supino?").assertIsDisplayed()
+        compose.onNodeWithText("Remover").performClick()
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("session-empty-exercises-card").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Nenhum exercício neste treino").assertIsDisplayed()
+        compose.onNodeWithTag("session-empty-add-exercise").assertIsDisplayed()
+        compose.onNodeWithTag("session-empty-discard").assertIsDisplayed()
+        compose.onNodeWithText("Finalizar").assertIsNotEnabled()
+
+        // Adicionar um exercício a partir da sessão vazia restaura a lista ativa.
+        compose.onNodeWithTag("session-empty-add-exercise").performClick()
+        compose.onNodeWithText("Tríceps corda").performClick()
+        compose.onNodeWithText("Usar padrão", substring = true).performClick()
+        compose.onNodeWithText("Salvar").performClick()
+        compose.waitUntil(5_000) {
+            runBlocking { sessions.observeDraft().first()?.exercises?.map { it.name } == listOf("Tríceps corda") }
+        }
+        assertTrue(compose.onAllNodesWithTag("session-empty-exercises-card").fetchSemanticsNodes().isEmpty())
+
+        // Remove novamente para testar descarte a partir do estado vazio e reinício com exercícios do plano.
+        compose.onNodeWithContentDescription("Mais opções de Tríceps corda").performClick()
+        compose.onNodeWithText("Remover exercício").performClick()
+        compose.onNodeWithText("Remover").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("session-empty-discard").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("session-empty-discard").performClick()
+        compose.onNodeWithText("Descartar").performClick()
+        compose.waitUntil(5_000) { exited }
+
+        runBlocking {
+            assertNull(sessions.observeDraft().first())
+            // Plano original permanece intacto (apenas Supino).
+            val planNames = plans.observePlan(planId).first()!!.workouts.first { it.id == workoutId }.exercises.map { it.exercise.name }
+            assertEquals(listOf("Supino"), planNames)
+            // Iniciar novamente recupera os exercícios do plano.
+            val restarted = sessions.startSession(workoutId) as StartSessionResult.Started
+            assertTrue(restarted.sessionId > 0L)
+            assertEquals(listOf("Supino"), sessions.observeDraft().first()!!.exercises.map { it.name })
+        }
     }
 
     private data class FiveTuple<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)

@@ -550,6 +550,56 @@ class SessionRepositoryTest {
         assertFalse(sessions.renameDraftWorkout(initial.id, "Outro nome"))
     }
 
+    @Test
+    fun removeSessionExerciseAffectsOnlyDraftRestoresFromPlanOnRestartAndClearsRestWhenEmpty() = runBlocking {
+        val free = exercises.createCustom(ExerciseDraft("Rosca martelo")) as SaveExerciseResult.Saved
+        val initial = start()
+        val addedFreeSessionExerciseId = sessions.addExerciseToSession(
+            initial.id,
+            free.exerciseId,
+            ExerciseTarget.Repetitions(2, 10, 12, Duration.ofSeconds(60)),
+        )!!
+        val draftBefore = draft()
+        assertEquals(listOf("Halter", "Prancha", "Rosca martelo"), draftBefore.exercises.map { it.name })
+
+        // Conclui uma série para ativar o descanso antes de esvaziar a sessão.
+        sessions.saveSetAndSetCompleted(draftBefore.exercises[0].sets[0].id, SetValues(20.0, 10), true)
+        assertNotNull(draft().restTimer)
+
+        // Remove exercício livre: plano segue intacto e posições são normalizadas.
+        assertTrue(sessions.removeSessionExercise(initial.id, addedFreeSessionExerciseId))
+        assertEquals(listOf("Halter", "Prancha"), draft().exercises.map { it.name })
+        assertEquals(listOf(0, 1), draft().exercises.map { it.position })
+
+        // Remove os exercícios vindos do plano até deixar o rascunho vazio.
+        val remainingIds = draft().exercises.map { it.id }
+        assertTrue(sessions.removeSessionExercise(initial.id, remainingIds[0]))
+        assertEquals(listOf("Prancha"), draft().exercises.map { it.name })
+        assertEquals(listOf(0), draft().exercises.map { it.position })
+
+        assertTrue(sessions.removeSessionExercise(initial.id, remainingIds[1]))
+        val emptyDraft = draft()
+        assertTrue(emptyDraft.exercises.isEmpty())
+        assertNull(emptyDraft.restTimer)
+
+        // O plano original não foi alterado.
+        val planNames = plans.observePlan(planId).first()!!.workouts.single().exercises.map { it.exercise.name }
+        assertEquals(listOf("Halter", "Prancha"), planNames)
+
+        // Descartar e iniciar novamente recupera os exercícios originais do plano.
+        assertTrue(sessions.discardSession(initial.id))
+        val restarted = start()
+        assertEquals(listOf("Halter", "Prancha"), draft().exercises.map { it.name })
+
+        // Após finalizar, removeSessionExercise não pode alterar sessão concluída.
+        val firstSet = draft().exercises[0].sets[0]
+        sessions.saveSetAndSetCompleted(firstSet.id, SetValues(22.0, 10), true)
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(restarted.id))
+        val completed = sessions.observeSession(restarted.id).first()!!
+        assertFalse(sessions.removeSessionExercise(completed.id, completed.exercises.first().id))
+        assertEquals(1, sessions.observeSession(restarted.id).first()!!.exercises.size)
+    }
+
     private class MutableClock(var now: Instant = Instant.parse("2026-10-22T12:00:00Z")) : Clock() {
         override fun instant() = now
         override fun getZone(): ZoneId = ZoneOffset.UTC

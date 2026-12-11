@@ -57,7 +57,7 @@ data class SetEntry(
     }
 }
 
-enum class SessionDialog { FINISH, DISCARD, CLEAR_EXERCISE }
+enum class SessionDialog { FINISH, DISCARD, CLEAR_EXERCISE, REMOVE_EXERCISE }
 
 sealed interface SessionAddExerciseDialog {
     /** UX-FB-04: seleção de exercício livre da biblioteca para o treino em andamento. */
@@ -82,6 +82,7 @@ data class SessionUiState(
     val message: Int? = null,
     val dialog: SessionDialog? = null,
     val clearExerciseId: Long? = null,
+    val removeExerciseId: Long? = null,
     val remainingSeconds: Long? = null,
     val elapsedSeconds: Long = 0L,
     val exitReady: Boolean = false,
@@ -617,6 +618,54 @@ class SessionViewModel @Inject constructor(
             }
         } finally { observe() }
     }
+
+    fun requestRemoveExercise(id: Long) {
+        if (persistence.canEdit && !state.value.busy && state.value.session?.exercises?.any { it.id == id } == true) {
+            invalidateAutomatic(state.value.session!!.exercises.first { it.id == id }.sets.map { it.id })
+            state.update {
+                it.copy(
+                    dialog = SessionDialog.REMOVE_EXERCISE,
+                    clearExerciseId = null,
+                    removeExerciseId = id,
+                    error = null,
+                )
+            }
+        }
+    }
+
+    fun confirmRemoveExercise() = operation {
+        val session = state.value.session ?: return@operation
+        val id = state.value.removeExerciseId ?: return@operation
+        val exercise = session.exercises.firstOrNull { it.id == id } ?: return@operation
+        val setIds = exercise.sets.map { it.id }.toSet()
+        invalidateAutomatic(setIds)
+        setIds.forEach { debounces.remove(it)?.cancel() }
+        // Nenhuma emissão anterior ao commit poderá restaurar o exercício removido.
+        observing?.cancelAndJoin()
+        observing = null
+        try {
+            check(repository.removeSessionExercise(session.id, id)) { "O exercício não pertence a um rascunho." }
+            state.update { current ->
+                val remaining = current.session?.exercises
+                    ?.filterNot { it.id == id }
+                    ?.mapIndexed { index, item -> item.copy(position = index) }
+                    .orEmpty()
+                val updatedSession = current.session?.copy(
+                    exercises = remaining,
+                    restTimer = if (remaining.isEmpty()) null else current.session.restTimer,
+                )
+                current.copy(
+                    session = updatedSession,
+                    entries = current.entries - setIds,
+                    remainingSeconds = if (remaining.isEmpty()) null else current.remainingSeconds,
+                    dialog = null,
+                    removeExerciseId = null,
+                    error = null,
+                    message = R.string.session_exercise_removed,
+                )
+            }
+        } finally { observe() }
+    }
     fun back() = operation {
         cancelDebounces()
         if (flush()) {
@@ -658,7 +707,9 @@ class SessionViewModel @Inject constructor(
     }
     fun confirmFinish() = operation { cancelDebounces(); finish() }
     fun requestDiscard() { if (!state.value.busy) state.update { it.copy(dialog = SessionDialog.DISCARD) } }
-    fun dismissDialog() { if (!state.value.busy) state.update { it.copy(dialog = null, clearExerciseId = null) } }
+    fun dismissDialog() {
+        if (!state.value.busy) state.update { it.copy(dialog = null, clearExerciseId = null, removeExerciseId = null) }
+    }
     fun confirmDiscard() = operation {
         cancelDebounces()
         val id = state.value.session?.id ?: return@operation

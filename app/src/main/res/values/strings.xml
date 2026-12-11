@@ -57,7 +57,7 @@
     <string name="history_set_duration_missing">Duração: não informada</string>
     <string name="history_set_weight_missing">Carga: não informada</string>
     <string name="history_set_reps_missing">Repetições: não informadas</string>
-    <string name="session_prescription">%1$s · descanso %2$s</string>
+    <string name="session_prescription">%1$s · Descanso %2$s</string>
     <string name="set_number">Série %1$d</string>
     <string name="set_completed">Concluída</string>
     <string name="set_pending">Pendente</string>
@@ -261,8 +261,6 @@
     <string name="set_duration_field">Duração da série %1$d, em segundos</string>
     <string name="exercise_options">Mais opções de %1$s</string>
     <string name="exercise_drag_handle">Reordenar %1$s. Arraste para mover</string>
-    <string name="exercise_move_up">Mover para cima</string>
-    <string name="exercise_move_down">Mover para baixo</string>
     <string name="session_options">Mais opções do treino</string>
     <plurals name="session_progress_cd">
         <item quantity="one">%1$d de %2$d série concluída</item>
@@ -280,6 +278,17 @@
     <string name="session_summary_volume_unavailable_cd">Volume Load: não disponível</string>
     <string name="session_save_retry">Falha ao salvar · Tentar de novo</string>
     <string name="clear_exercise_menu">Limpar exercício</string>
+    <string name="remove_exercise_menu">Remover exercício</string>
+    <string name="remove_exercise_named">Remover %1$s?</string>
+    <string name="remove_exercise_help">Este exercício será removido apenas do treino em andamento. O plano original não será alterado.</string>
+    <plurals name="remove_exercise_completed_warning">
+        <item quantity="one">Ele já possui %1$d série concluída neste treino, que também será removida.</item>
+        <item quantity="other">Ele já possui %1$d séries concluídas neste treino, que também serão removidas.</item>
+    </plurals>
+    <string name="remove_action">Remover</string>
+    <string name="session_exercise_removed">Exercício removido deste treino.</string>
+    <string name="session_empty_exercises_title">Nenhum exercício neste treino</string>
+    <string name="session_empty_exercises_body">Todos os exercícios foram removidos desta sessão. Adicione pelo menos um exercício para continuar ou descarte o treino atual e inicie novamente para carregar os exercícios do plano.</string>
     <string name="discard_session_menu">Descartar treino</string>
     <plurals name="home_draft_progress">
         <item quantity="one">Iniciado às %1$s · %2$d/%3$d série</item>

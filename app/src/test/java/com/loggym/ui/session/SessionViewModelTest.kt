@@ -678,6 +678,42 @@ class SessionViewModelTest {
         override fun withZone(zone: ZoneId): Clock = Clock.fixed(now, zone)
     }
 
+    @Test
+    fun removeSessionExerciseCancelsDebouncesClearsRestWhenEmptyAndKeepsRemainingExercises() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        repository.draft.value = repository.draft.value!!.copy(
+            restTimer = RestTimer(Instant.EPOCH, Instant.EPOCH.plusSeconds(60)),
+        )
+        val vm = SessionViewModel(repository, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))
+        runCurrent()
+
+        vm.edit(10) { it.copy(weight = "55") }
+        vm.requestRemoveExercise(1)
+        assertEquals(SessionDialog.REMOVE_EXERCISE, vm.uiState.value.dialog)
+        assertEquals(1L, vm.uiState.value.removeExerciseId)
+
+        vm.confirmRemoveExercise()
+        runCurrent()
+        assertNull(vm.uiState.value.dialog)
+        assertNull(vm.uiState.value.removeExerciseId)
+        assertEquals(com.loggym.R.string.session_exercise_removed, vm.uiState.value.message)
+        assertEquals(listOf(2L), vm.uiState.value.session!!.exercises.map { it.id })
+        assertEquals(0, vm.uiState.value.session!!.exercises.single().position)
+        assertFalse(10L in vm.uiState.value.entries)
+        assertNull(repository.updates[10L])
+        // Ainda resta um exercício: descanso permanece até remover o último.
+        assertNotNull(vm.uiState.value.session!!.restTimer)
+
+        // Remover o último exercício limpa o descanso ativo e deixa a lista vazia.
+        vm.requestRemoveExercise(2)
+        vm.confirmRemoveExercise()
+        runCurrent()
+        assertTrue(vm.uiState.value.session!!.exercises.isEmpty())
+        assertNull(vm.uiState.value.session!!.restTimer)
+        assertNull(vm.uiState.value.remainingSeconds)
+        assertTrue(vm.uiState.value.entries.isEmpty())
+    }
+
     private class FakeRepository : SessionRepository {
         override suspend fun getExerciseHistoryPage(exerciseId: Long, trackingType: TrackingType, cursor: ExerciseHistoryCursor?) = ExerciseHistoryPage(emptyList(), null)
         override suspend fun getExerciseHistoryStats(exerciseId: Long, trackingType: TrackingType) = ExerciseHistoryStats(0, null)
@@ -746,6 +782,20 @@ class SessionViewModelTest {
         }
         override suspend fun updateExerciseTargetInDraft(sessionId: Long, exerciseId: Long, target: ExerciseTarget) = false
         override suspend fun removeExerciseFromDraft(sessionId: Long, exerciseId: Long) = false
+        override suspend fun removeSessionExercise(sessionId: Long, sessionExerciseId: Long): Boolean {
+            check(!failWrites)
+            val session = draft.value ?: return false
+            if (session.id != sessionId) return false
+            val remaining = session.exercises
+                .filterNot { it.id == sessionExerciseId }
+                .mapIndexed { idx, ex -> ex.copy(position = idx) }
+            if (remaining.size == session.exercises.size) return false
+            draft.value = session.copy(
+                exercises = remaining,
+                restTimer = if (remaining.isEmpty()) null else session.restTimer,
+            )
+            return true
+        }
         override suspend fun reorderDraftExercisesByExerciseIds(sessionId: Long, orderedExerciseIds: List<Long>) = false
         override suspend fun renameDraftWorkout(sessionId: Long, workoutName: String) = false
         override fun observeHistory(): Flow<List<SessionSummary>> = flowOf(emptyList())

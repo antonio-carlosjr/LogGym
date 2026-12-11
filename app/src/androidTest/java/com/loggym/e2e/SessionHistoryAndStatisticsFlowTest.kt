@@ -108,7 +108,7 @@ class SessionHistoryAndStatisticsFlowTest {
         waitFor("Repetições: 0")
         waitFor("Duração: 45 s")
         waitFor("Duração: não informada")
-        waitFor("3 × 30 s · descanso 1:30")
+        waitFor("3 × 30 s · Descanso 1:30")
         assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         val session = runBlocking { sessions.observeSession(sessions.observeHistory().first().single().id).first()!! }
         assertEquals(3, session.completedSetCount)

@@ -316,7 +316,31 @@ class SessionRepositoryImpl @Inject constructor(
             matching.forEach { item ->
                 deleted += sessionDao.deleteSessionExerciseInDraft(sessionId, item.exercise.id)
             }
+            if (deleted > 0) {
+                normalizeDraftAfterExerciseRemoval(sessionId)
+            }
             deleted > 0
+        }
+    }
+
+    override suspend fun removeSessionExercise(sessionId: Long, sessionExerciseId: Long): Boolean = coordinator.write {
+        database.withTransaction {
+            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
+            val deleted = sessionDao.deleteSessionExerciseInDraft(sessionId, sessionExerciseId) > 0
+            if (deleted) {
+                normalizeDraftAfterExerciseRemoval(sessionId)
+            }
+            deleted
+        }
+    }
+
+    private suspend fun normalizeDraftAfterExerciseRemoval(sessionId: Long) {
+        val remainingIds = sessionDao.getSessionExerciseIds(sessionId)
+        remainingIds.forEachIndexed { position, id ->
+            sessionDao.updateSessionExercisePosition(sessionId, id, position)
+        }
+        if (remainingIds.isEmpty()) {
+            sessionDao.updateRest(sessionId, startedAt = null, endsAt = null)
         }
     }
 
