@@ -30,11 +30,19 @@ class DataStoreUserPreferencesRepository(
     private val themeKey = stringPreferencesKey("theme_mode")
     private val prefillKey = booleanPreferencesKey("prefill_enabled")
     private val autoCompleteKey = booleanPreferencesKey("auto_complete_enabled")
+    private val restSoundKey = booleanPreferencesKey("rest_sound_enabled")
 
     override suspend fun snapshot(): PersistedPreferences {
         val data = store.data.first()
-        return PersistedPreferences(UserSettings(ThemeMode.fromKey(data[themeKey]), data[prefillKey] ?: true,
-            data[autoCompleteKey] ?: false), data[onboardingCompletedKey] ?: false)
+        return PersistedPreferences(
+            UserSettings(
+                themeMode = ThemeMode.fromKey(data[themeKey]),
+                prefillEnabled = data[prefillKey] ?: true,
+                autoCompleteEnabled = data[autoCompleteKey] ?: false,
+                restSoundEnabled = data[restSoundKey] ?: true,
+            ),
+            data[onboardingCompletedKey] ?: false,
+        )
     }
     override suspend fun replace(snapshot: PersistedPreferences) = coordinator.write {
         store.edit {
@@ -42,12 +50,18 @@ class DataStoreUserPreferencesRepository(
             it[themeKey] = snapshot.settings.themeMode.key
             it[prefillKey] = snapshot.settings.prefillEnabled
             it[autoCompleteKey] = snapshot.settings.autoCompleteEnabled
+            it[restSoundKey] = snapshot.settings.restSoundEnabled
             it[onboardingCompletedKey] = snapshot.onboardingCompleted
         }
         Unit
     }
     override val settings: Flow<UserSettings> = store.data.map {
-        UserSettings(ThemeMode.fromKey(it[themeKey]), it[prefillKey] ?: true, it[autoCompleteKey] ?: false)
+        UserSettings(
+            themeMode = ThemeMode.fromKey(it[themeKey]),
+            prefillEnabled = it[prefillKey] ?: true,
+            autoCompleteEnabled = it[autoCompleteKey] ?: false,
+            restSoundEnabled = it[restSoundKey] ?: true,
+        )
     }
     override suspend fun setThemeMode(mode: ThemeMode) = coordinator.write {
         store.edit { it[themeKey] = mode.key }; Unit
@@ -57,6 +71,9 @@ class DataStoreUserPreferencesRepository(
     }
     override suspend fun setAutoCompleteEnabled(enabled: Boolean) = coordinator.write {
         store.edit { it[autoCompleteKey] = enabled }; Unit
+    }
+    override suspend fun setRestSoundEnabled(enabled: Boolean) = coordinator.write {
+        store.edit { it[restSoundKey] = enabled }; Unit
     }
 
     override val onboardingCompleted: Flow<Boolean> =

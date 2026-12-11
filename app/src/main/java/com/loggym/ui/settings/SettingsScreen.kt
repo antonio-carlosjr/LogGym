@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,26 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     enabled = !blocked, role = Role.Switch, onValueChange = viewModel::setAutoComplete), verticalAlignment = Alignment.CenterVertically) {
                     SwitchLabel(stringResource(R.string.auto_complete_label), stringResource(R.string.auto_complete_help), Modifier.weight(1f))
                     Switch(checked = settings.autoCompleteEnabled, onCheckedChange = null, enabled = !blocked)
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings-rest-sound")
+                        .toggleable(
+                            value = settings.restSoundEnabled,
+                            enabled = !blocked,
+                            role = Role.Switch,
+                            onValueChange = viewModel::setRestSound,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SwitchLabel(
+                        stringResource(R.string.rest_sound_label),
+                        stringResource(R.string.rest_sound_help),
+                        Modifier.weight(1f),
+                    )
+                    Switch(checked = settings.restSoundEnabled, onCheckedChange = null, enabled = !blocked)
                 }
                 BackupSection(backup, !busy, viewModel::export, viewModel::writeExport, viewModel::importBackup,
                     viewModel::confirmImport, viewModel::cancelBackup, onNavigationLock = { backupLocked = it })

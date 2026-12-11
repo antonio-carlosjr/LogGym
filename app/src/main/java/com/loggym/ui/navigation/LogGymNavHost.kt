@@ -27,18 +27,23 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.loggym.R
 import com.loggym.ui.exercises.ExerciseCreateScreen
 import com.loggym.ui.plans.PlanEditorViewModel
 import com.loggym.ui.history.HistoryDetailScreen
 import com.loggym.ui.history.HistoryScreen
 import com.loggym.ui.home.HomeScreen
+import com.loggym.ui.home.HomeViewModel
 import com.loggym.ui.onboarding.OnboardingScreen
 import com.loggym.ui.plans.PlanEditorScreen
 import com.loggym.ui.plans.PlansScreen
+import com.loggym.ui.session.SessionExitOutcome
 import com.loggym.ui.session.SessionScreen
 import com.loggym.ui.session.SessionViewModel
 import com.loggym.ui.settings.SettingsScreen
 import com.loggym.ui.statistics.StatisticsScreen
+
+private const val KEY_HOME_FEEDBACK = "homeFeedbackMessage"
 
 @Composable
 fun LogGymNavHost(
@@ -46,6 +51,8 @@ fun LogGymNavHost(
     navController: NavHostController = rememberNavController(),
     openSettings: Boolean = false,
     onSettingsOpened: () -> Unit = {},
+    openSessionSignal: Int = 0,
+    onOpenSessionHandled: () -> Unit = {},
     navigationEnabled: Boolean = true,
 ) {
     val current by navController.currentBackStackEntryAsState()
@@ -63,6 +70,19 @@ fun LogGymNavHost(
             skipRestoredFade = true
             navController.selectRoot(TopLevelDestination.SETTINGS)
             onSettingsOpened()
+        }
+    }
+
+    LaunchedEffect(openSessionSignal, navigationEnabled) {
+        if (openSessionSignal > 0 && navigationEnabled) {
+            val onSession = navController.currentBackStackEntry?.destination?.hasRoute<SessionRoute>() == true
+            if (!onSession) {
+                if (navController.currentBackStackEntry?.destination?.hasRoute<OnboardingRoute>() != true) {
+                    navController.selectRoot(TopLevelDestination.HOME)
+                    navController.navigate(SessionRoute) { launchSingleTop = true }
+                }
+            }
+            onOpenSessionHandled()
         }
     }
 
@@ -105,6 +125,16 @@ fun LogGymNavHost(
             )
         }
         composable<HomeRoute> { entry -> RootEntry(entry, locks) {
+            val homeViewModel = hiltViewModel<HomeViewModel>(entry)
+            val lifecycle by entry.lifecycle.currentStateFlow.collectAsState()
+            val pendingFeedback by entry.savedStateHandle.getStateFlow<Int?>(KEY_HOME_FEEDBACK, null).collectAsState()
+            LaunchedEffect(lifecycle, pendingFeedback) {
+                val messageRes = pendingFeedback
+                if (lifecycle == Lifecycle.State.RESUMED && messageRes != null) {
+                    entry.savedStateHandle[KEY_HOME_FEEDBACK] = null
+                    homeViewModel.showMessage(messageRes)
+                }
+            }
             HomeScreen(
                 onOpenSession = { navController.navigate(SessionRoute) },
                 onOpenPlans = {
@@ -118,6 +148,7 @@ fun LogGymNavHost(
                         navController.navigate(PlanEditorRoute(planId = planId, focusWorkoutId = workoutId))
                     }
                 },
+                viewModel = homeViewModel,
             )
         } }
         composable<PlansRoute> { entry -> RootEntry(entry, locks) {
@@ -180,6 +211,20 @@ fun LogGymNavHost(
             }
             SessionScreen(
                 onBack = navigateBack,
+                onExitOutcome = { outcome ->
+                    val feedbackRes = when (outcome) {
+                        SessionExitOutcome.FINISHED -> R.string.session_finished_feedback
+                        SessionExitOutcome.DISCARDED -> R.string.session_discarded_feedback
+                        SessionExitOutcome.BACK -> null
+                    }
+                    if (feedbackRes != null) {
+                        runCatching { navController.getBackStackEntry<HomeRoute>() }
+                            .getOrNull()
+                            ?.savedStateHandle
+                            ?.set(KEY_HOME_FEEDBACK, feedbackRes)
+                    }
+                    navController.popBackStack()
+                },
                 onCreateExercise = {
                     if (navController.currentBackStackEntry == entry && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
                         viewModel.suspendPicker()

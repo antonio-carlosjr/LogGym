@@ -118,9 +118,12 @@ fun HomeScreen(
     }
 
     LaunchedEffect(state.message) {
-        state.message?.let { message ->
-            snackbarHostState.showSnackbar(resources.getString(message))
-            viewModel.onMessageShown()
+        val messageRes = state.message ?: return@LaunchedEffect
+        try {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(resources.getString(messageRes))
+        } finally {
+            viewModel.onMessageShown(messageRes)
         }
     }
 

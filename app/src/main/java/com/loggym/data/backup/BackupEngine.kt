@@ -12,6 +12,8 @@ import com.loggym.domain.repository.DraftTimerStore
 import com.loggym.domain.repository.NoOpDraftTimerStore
 import com.loggym.domain.repository.PersistedPreferences
 import com.loggym.domain.repository.UserPreferencesRepository
+import com.loggym.domain.rest.NoOpRestTimerController
+import com.loggym.domain.rest.RestTimerController
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
@@ -30,6 +32,7 @@ class BackupEngine @Inject constructor(
     private val coordinator: PersistenceCoordinator,
     private val clock: Clock,
     private val draftTimerStore: DraftTimerStore = NoOpDraftTimerStore,
+    private val restTimerController: RestTimerController = NoOpRestTimerController,
 ) {
     private var bootstrapped = false
     internal var checkpoint: (String) -> Unit = {}
@@ -163,9 +166,9 @@ class BackupEngine @Inject constructor(
         val entry = journal() ?: return
         check(entry.phase in setOf("COMMITTED", "ROLLED_BACK"))
         if (entry.phase == "COMMITTED") {
-            // Invalida o cronômetro local do rascunho após confirmação da restauração,
-            // impedindo reaproveitamento mesmo que o backup restaurado tenha o mesmo session_id e started_at.
+            // Invalida o cronômetro local do rascunho e qualquer notificação de descanso pendente após restauração.
             draftTimerStore.clearAll()
+            restTimerController.onRestCleared(null)
         }
         // O estado final é durável; a falta do undo após esse ponto é segura.
         if (file(entry.token, "undo").exists() && !file(entry.token, "undo").delete()) return

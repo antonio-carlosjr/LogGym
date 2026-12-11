@@ -7,19 +7,45 @@ import com.loggym.data.local.NativeExerciseSeedCallback
 import com.loggym.data.local.dao.ExerciseDao
 import com.loggym.data.local.dao.PlanDao
 import com.loggym.data.local.dao.SessionDao
+import com.loggym.data.repository.*
+import com.loggym.data.rest.AppVisibilityState
+import com.loggym.data.rest.RestNotificationBridge
+import com.loggym.data.rest.RestTimerCoordinator
 import com.loggym.di.DatabaseModule
 import com.loggym.di.RepositoryModule
-import com.loggym.data.repository.*
 import com.loggym.domain.repository.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.loggym.domain.rest.ActiveRestTimer
+import com.loggym.domain.rest.RestSoundPlayer
+import com.loggym.domain.rest.RestTimerController
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dagger.hilt.testing.TestInstallIn
 import java.time.Clock
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Singleton
+
+/** Bridge de teste para validar notificações de descanso sem interromper testes E2E com diálogos do SO. */
+class RecordingRestNotificationBridge : RestNotificationBridge {
+    val startedOngoing = CopyOnWriteArrayList<ActiveRestTimer>()
+    val completedNotifications = CopyOnWriteArrayList<ActiveRestTimer>()
+    val stopOngoingCount = AtomicInteger(0)
+    val cancelCompletedCount = AtomicInteger(0)
+
+    override fun startOrUpdateOngoing(rest: ActiveRestTimer) { startedOngoing.add(rest) }
+    override fun stopOngoing() { stopOngoingCount.incrementAndGet() }
+    override fun showCompletedNotification(rest: ActiveRestTimer) { completedNotifications.add(rest) }
+    override fun cancelCompletedNotification() { cancelCompletedCount.incrementAndGet() }
+    override fun hasNotificationPermission(): Boolean = true
+    override fun canPromptNotificationPermission(): Boolean = false
+}
+
+class RecordingRestSoundPlayer : RestSoundPlayer {
+    val playCount = AtomicInteger(0)
+    override fun playRestComplete() { playCount.incrementAndGet() }
+}
 
 /** Mesmo grafo do app, com banco em memória e a mesma carga inicial. */
 @Module
@@ -44,6 +70,27 @@ object TestDatabaseModule {
 
     @Provides @Singleton
     fun provideDraftTimerStore(): DraftTimerStore = com.loggym.FakeDraftTimerStore()
+
+    @Provides @Singleton
+    fun provideRecordingRestBridge(): RecordingRestNotificationBridge = RecordingRestNotificationBridge()
+
+    @Provides @Singleton
+    fun provideRestNotificationBridge(impl: RecordingRestNotificationBridge): RestNotificationBridge = impl
+
+    @Provides @Singleton
+    fun provideRecordingRestSoundPlayer(): RecordingRestSoundPlayer = RecordingRestSoundPlayer()
+
+    @Provides @Singleton
+    fun provideRestSoundPlayer(impl: RecordingRestSoundPlayer): RestSoundPlayer = impl
+
+    @Provides @Singleton
+    fun provideAppVisibilityState(): AppVisibilityState = object : AppVisibilityState {
+        override fun isAppInForeground(): Boolean = true
+        override fun isScreenInteractive(): Boolean = true
+    }
+
+    @Provides @Singleton
+    fun provideRestTimerController(impl: RestTimerCoordinator): RestTimerController = impl
 
     @Provides
     @Singleton

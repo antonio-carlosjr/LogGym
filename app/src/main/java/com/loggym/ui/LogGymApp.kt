@@ -62,7 +62,12 @@ class AppViewModel @Inject constructor(private val preferences: UserPreferencesR
 }
 
 @Composable
-fun LogGymApp(onThemeApplied: (Boolean) -> Unit = {}, viewModel: AppViewModel = hiltViewModel()) {
+fun LogGymApp(
+    openSessionSignal: Int = 0,
+    onOpenSessionHandled: () -> Unit = {},
+    onThemeApplied: (Boolean) -> Unit = {},
+    viewModel: AppViewModel = hiltViewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val phase by viewModel.persistence.phase.collectAsStateWithLifecycle()
     val generation by viewModel.persistence.generation.collectAsStateWithLifecycle()
@@ -92,9 +97,15 @@ fun LogGymApp(onThemeApplied: (Boolean) -> Unit = {}, viewModel: AppViewModel = 
                             }
                         }
                     }
-                    LogGymNavHost(startDestination = if (generation > 0) HomeRoute else destination,
-                        navController = controller, navigationEnabled = phase == PersistencePhase.READY,
-                        openSettings = settingsAfterRestore, onSettingsOpened = viewModel::consumedSettings)
+                    LogGymNavHost(
+                        startDestination = if (generation > 0) HomeRoute else destination,
+                        navController = controller,
+                        navigationEnabled = phase == PersistencePhase.READY,
+                        openSettings = settingsAfterRestore,
+                        onSettingsOpened = viewModel::consumedSettings,
+                        openSessionSignal = openSessionSignal,
+                        onOpenSessionHandled = onOpenSessionHandled,
+                    )
                 } }
             }
         }

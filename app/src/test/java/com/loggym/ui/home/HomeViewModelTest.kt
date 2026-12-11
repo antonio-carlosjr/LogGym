@@ -104,10 +104,21 @@ class HomeViewModelTest {
         assertEquals(pushId, blocked.draft!!.sourceWorkoutId)
         viewModel.onMessageShown()
 
-        // Descartar libera iniciar outra divisão.
+        // Descartar libera iniciar outra divisão e emite feedback de treino descartado.
         viewModel.discardDraft(blocked.draft.id)
-        val afterDiscard = viewModel.uiState.awaitFirst { !it.isLoading && it.draft == null && !it.isBusy }
+        val afterDiscard = viewModel.uiState.awaitFirst {
+            !it.isLoading && it.draft == null && !it.isBusy && it.message == R.string.session_discarded_feedback
+        }
         assertNull(afterDiscard.draft)
+        assertEquals(R.string.session_discarded_feedback, afterDiscard.message)
+        viewModel.onMessageShown()
+        assertNull(viewModel.uiState.awaitFirst { it.message == null }.message)
+
+        // Feedback de treino concluído também é exibido e limpo uma única vez.
+        viewModel.showMessage(R.string.session_finished_feedback)
+        assertEquals(R.string.session_finished_feedback, viewModel.uiState.awaitFirst { it.message != null }.message)
+        viewModel.onMessageShown()
+        assertNull(viewModel.uiState.awaitFirst { it.message == null }.message)
 
         viewModel.startWorkout(pullId) { openedCount++ }
         val pullDraft = viewModel.uiState.awaitFirst {

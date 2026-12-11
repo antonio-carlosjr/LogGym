@@ -5,11 +5,19 @@ import com.loggym.data.preferences.DataStoreUserPreferencesRepository
 import com.loggym.data.repository.ExerciseRepositoryImpl
 import com.loggym.data.repository.PlanRepositoryImpl
 import com.loggym.data.repository.SessionRepositoryImpl
+import com.loggym.data.rest.AndroidRestNotificationBridge
+import com.loggym.data.rest.AndroidRestSoundPlayer
+import com.loggym.data.rest.AppForegroundTracker
+import com.loggym.data.rest.AppVisibilityState
+import com.loggym.data.rest.RestNotificationBridge
+import com.loggym.data.rest.RestTimerCoordinator
 import com.loggym.domain.repository.DraftTimerStore
 import com.loggym.domain.repository.ExerciseRepository
 import com.loggym.domain.repository.PlanRepository
 import com.loggym.domain.repository.SessionRepository
 import com.loggym.domain.repository.UserPreferencesRepository
+import com.loggym.domain.rest.RestSoundPlayer
+import com.loggym.domain.rest.RestTimerController
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -43,4 +51,20 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindUserPreferencesRepository(impl: DataStoreUserPreferencesRepository): UserPreferencesRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindRestSoundPlayer(impl: AndroidRestSoundPlayer): RestSoundPlayer
+
+    @Binds
+    @Singleton
+    abstract fun bindRestNotificationBridge(impl: AndroidRestNotificationBridge): RestNotificationBridge
+
+    @Binds
+    @Singleton
+    abstract fun bindAppVisibilityState(impl: AppForegroundTracker): AppVisibilityState
+
+    @Binds
+    @Singleton
+    abstract fun bindRestTimerController(impl: RestTimerCoordinator): RestTimerController
 }

@@ -85,6 +85,7 @@ class HomeViewModel @Inject constructor(
         persistence.command(viewModelScope, persistenceContext) {
             try {
                 check(sessionRepository.discardSession(sessionId)) { "O treino não está mais em andamento." }
+                message.value = R.string.session_discarded_feedback
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 message.value = R.string.session_discard_error
@@ -92,7 +93,13 @@ class HomeViewModel @Inject constructor(
         } ?: run { busy.value = false }
     }
 
-    fun onMessageShown() {
-        message.value = null
+    fun showMessage(@androidx.annotation.StringRes messageRes: Int) {
+        message.value = messageRes
+    }
+
+    fun onMessageShown(shownMessage: Int? = null) {
+        if (shownMessage == null || message.value == shownMessage) {
+            message.value = null
+        }
     }
 }

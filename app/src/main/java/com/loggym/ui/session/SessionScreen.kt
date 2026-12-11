@@ -1,6 +1,10 @@
 package com.loggym.ui.session
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -74,6 +78,7 @@ import java.util.Locale
 fun SessionScreen(
     onBack: () -> Unit,
     onCreateExercise: (() -> Unit)? = null,
+    onExitOutcome: (SessionExitOutcome) -> Unit = { onBack() },
     viewModel: SessionViewModel = hiltViewModel(),
     historyViewModel: ExerciseHistoryViewModel = hiltViewModel(),
 ) {
@@ -107,9 +112,32 @@ fun SessionScreen(
         viewModel.setActive(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         onDispose { owner.lifecycle.removeObserver(observer); viewModel.setActive(false) }
     }
-    LaunchedEffect(state.exitReady) { if (state.exitReady) onBack() }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* Permissão opcional: temporizador e som continuam operando normalmente. */ }
+    LaunchedEffect(state.requestNotificationPermission) {
+        if (state.requestNotificationPermission) {
+            viewModel.notificationPermissionPromptHandled()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+    var exitHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.exitReady, state.exitOutcome) {
+        if (state.exitReady && !exitHandled) {
+            exitHandled = true
+            onExitOutcome(state.exitOutcome ?: SessionExitOutcome.BACK)
+        }
+    }
     LaunchedEffect(state.message) {
-        state.message?.let { snackbar.showSnackbar(resources.getString(it)); viewModel.messageShown() }
+        val messageRes = state.message ?: return@LaunchedEffect
+        try {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(resources.getString(messageRes))
+        } finally {
+            viewModel.messageShown(messageRes)
+        }
     }
     BackHandler(enabled = !state.exitReady) { viewModel.back() }
     var sessionMenu by remember { mutableStateOf(false) }
