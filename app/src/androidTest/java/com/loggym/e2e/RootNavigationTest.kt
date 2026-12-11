@@ -162,6 +162,17 @@ class RootNavigationTest {
             runCatching { compose.onNodeWithTag("exercise-library-list").performScrollToNode(hasText("Prancha compartilhada S7")) }
             compose.onAllNodesWithText("Prancha compartilhada S7").fetchSemanticsNodes().isNotEmpty()
         }
+        val fabTop = compose.onAllNodesWithContentDescription("Novo exercício").fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
+        val rowBounds = compose.onNodeWithText("Prancha compartilhada S7").fetchSemanticsNode().boundsInRoot
+        if (fabTop != null && rowBounds.bottom > fabTop) {
+            val delta = rowBounds.bottom - fabTop + 64f
+            compose.onNodeWithTag("exercise-library-list").performTouchInput {
+                swipe(
+                    start = androidx.compose.ui.geometry.Offset(left + 24f, bottom - 24f),
+                    end = androidx.compose.ui.geometry.Offset(left + 24f, (bottom - 24f - delta).coerceAtLeast(top)),
+                )
+            }
+        }
         compose.onNodeWithText("Prancha compartilhada S7").assertIsDisplayed().performClick()
         click("Editar")
         compose.onNodeWithText("Nome").performTextReplacement("Prancha editada S12")
