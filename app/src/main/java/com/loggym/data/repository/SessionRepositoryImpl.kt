@@ -15,6 +15,7 @@ import com.loggym.data.mapper.toSummary
 import com.loggym.domain.logic.RestTimer
 import com.loggym.domain.logic.SetPrefill
 import com.loggym.domain.logic.SetValues
+import com.loggym.domain.model.ExerciseTarget
 import com.loggym.domain.model.FinishSessionResult
 import com.loggym.domain.model.Session
 import com.loggym.domain.model.SessionStatus
@@ -198,6 +199,180 @@ class SessionRepositoryImpl @Inject constructor(
             }
             true
         }
+    }
+
+    override suspend fun addExerciseToSession(
+        sessionId: Long,
+        exerciseId: Long,
+        target: ExerciseTarget,
+    ): Long? = coordinator.write {
+        val prefillEnabled = preferences.settings.first().prefillEnabled
+        database.withTransaction {
+            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction null
+            val exercise = database.exerciseDao().getById(exerciseId) ?: return@withTransaction null
+            require(exercise.trackingType == target.trackingType)
+            val position = sessionDao.nextSessionExercisePosition(sessionId)
+            val sessionExerciseId = sessionDao.insertSessionExercise(
+                SessionExerciseEntity(
+                    sessionId = sessionId,
+                    exerciseId = exercise.id,
+                    exerciseName = exercise.name,
+                    muscleGroups = exercise.muscleGroups,
+                    position = position,
+                    targetSets = target.targetSets,
+                    repMin = target.repMin,
+                    repMax = target.repMax,
+                    restSeconds = target.rest.seconds.toInt(),
+                    targetDurationSeconds = target.durationSeconds,
+                    trackingType = exercise.trackingType,
+                ),
+            )
+            val previous = if (prefillEnabled) {
+                sessionDao.getLastCompletedSets(exercise.id, exercise.trackingType)
+                    .map { SetValues(weightKg = it.weightKg, reps = it.reps, durationSeconds = it.durationSeconds) }
+            } else {
+                emptyList()
+            }
+            val sets = SetPrefill.build(target.targetSets, previous).mapIndexed { setPosition, values ->
+                SessionSetEntity(
+                    sessionExerciseId = sessionExerciseId,
+                    position = setPosition,
+                    weightKg = values.weightKg,
+                    reps = values.reps,
+                    durationSeconds = values.durationSeconds,
+                    isCompleted = false,
+                )
+            }
+            sessionDao.insertSets(sets)
+            sessionExerciseId
+        }
+    }
+
+    override suspend fun updateExerciseTargetInDraft(
+        sessionId: Long,
+        exerciseId: Long,
+        target: ExerciseTarget,
+    ): Boolean = coordinator.write {
+        val prefillEnabled = preferences.settings.first().prefillEnabled
+        database.withTransaction {
+            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
+            val matching = sessionDao.getSessionExercisesWithSets(sessionId)
+                .filter { it.exercise.exerciseId == exerciseId && it.exercise.trackingType == target.trackingType }
+            if (matching.isEmpty()) return@withTransaction false
+            val previous = if (prefillEnabled) {
+                sessionDao.getLastCompletedSets(exerciseId, target.trackingType)
+                    .map { SetValues(weightKg = it.weightKg, reps = it.reps, durationSeconds = it.durationSeconds) }
+            } else {
+                emptyList()
+            }
+            matching.forEach { item ->
+                sessionDao.updateSessionExerciseTarget(
+                    sessionExerciseId = item.exercise.id,
+                    targetSets = target.targetSets,
+                    repMin = target.repMin,
+                    repMax = target.repMax,
+                    restSeconds = target.rest.seconds.toInt(),
+                    targetDurationSeconds = target.durationSeconds,
+                )
+                val sortedSets = item.sets.sortedBy { it.position }
+                when {
+                    target.targetSets > sortedSets.size -> {
+                        val template = SetPrefill.build(target.targetSets, previous).drop(sortedSets.size)
+                        val nextPosition = (sortedSets.lastOrNull()?.position ?: -1) + 1
+                        sessionDao.insertSets(
+                            template.mapIndexed { offset, values ->
+                                SessionSetEntity(
+                                    sessionExerciseId = item.exercise.id,
+                                    position = nextPosition + offset,
+                                    weightKg = values.weightKg,
+                                    reps = values.reps,
+                                    durationSeconds = values.durationSeconds,
+                                    isCompleted = false,
+                                )
+                            },
+                        )
+                    }
+                    target.targetSets < sortedSets.size -> {
+                        val toRemove = sortedSets.size - target.targetSets
+                        // Nunca remove séries já concluídas (preserva histórico registrado no treino atual).
+                        sortedSets.asReversed()
+                            .filter { !it.isCompleted }
+                            .take(toRemove)
+                            .forEach { set -> sessionDao.deleteUncompletedSet(set.id) }
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    override suspend fun removeExerciseFromDraft(sessionId: Long, exerciseId: Long): Boolean = coordinator.write {
+        database.withTransaction {
+            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
+            val matching = sessionDao.getSessionExercisesWithSets(sessionId)
+                .filter { it.exercise.exerciseId == exerciseId }
+            if (matching.isEmpty()) return@withTransaction false
+            var deleted = 0
+            matching.forEach { item ->
+                deleted += sessionDao.deleteSessionExerciseInDraft(sessionId, item.exercise.id)
+            }
+            if (deleted > 0) {
+                normalizeDraftAfterExerciseRemoval(sessionId)
+            }
+            deleted > 0
+        }
+    }
+
+    override suspend fun removeSessionExercise(sessionId: Long, sessionExerciseId: Long): Boolean = coordinator.write {
+        database.withTransaction {
+            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
+            val deleted = sessionDao.deleteSessionExerciseInDraft(sessionId, sessionExerciseId) > 0
+            if (deleted) {
+                normalizeDraftAfterExerciseRemoval(sessionId)
+            }
+            deleted
+        }
+    }
+
+    private suspend fun normalizeDraftAfterExerciseRemoval(sessionId: Long) {
+        val remainingIds = sessionDao.getSessionExerciseIds(sessionId)
+        remainingIds.forEachIndexed { position, id ->
+            sessionDao.updateSessionExercisePosition(sessionId, id, position)
+        }
+        if (remainingIds.isEmpty()) {
+            sessionDao.updateRest(sessionId, startedAt = null, endsAt = null)
+        }
+    }
+
+    override suspend fun reorderDraftExercisesByExerciseIds(
+        sessionId: Long,
+        orderedExerciseIds: List<Long>,
+    ): Boolean = coordinator.write {
+        database.withTransaction {
+            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
+            val current = sessionDao.getSessionExercisesWithSets(sessionId)
+            if (current.size < 2) return@withTransaction false
+            val remaining = current.toMutableList()
+            val reordered = buildList {
+                orderedExerciseIds.forEach { exerciseId ->
+                    val matches = remaining.filter { it.exercise.exerciseId == exerciseId }
+                    addAll(matches)
+                    remaining.removeAll(matches)
+                }
+                addAll(remaining)
+            }
+            if (reordered.map { it.exercise.id } == current.map { it.exercise.id }) return@withTransaction false
+            reordered.forEachIndexed { position, item ->
+                sessionDao.updateSessionExercisePosition(sessionId, item.exercise.id, position)
+            }
+            true
+        }
+    }
+
+    override suspend fun renameDraftWorkout(sessionId: Long, workoutName: String): Boolean {
+        val trimmed = workoutName.trim()
+        require(trimmed.isNotEmpty())
+        return coordinator.write { sessionDao.updateDraftWorkoutName(sessionId, trimmed) > 0 }
     }
 
     override suspend fun skipRest(sessionId: Long) = coordinator.write { sessionDao.updateRest(sessionId, startedAt = null, endsAt = null)

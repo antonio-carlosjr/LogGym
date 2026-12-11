@@ -1,5 +1,8 @@
 package com.loggym.ui.plans
 
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import com.loggym.ui.components.ExerciseReorderDefaults
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,23 +11,37 @@ import org.junit.Test
 
 class WorkoutExerciseReorderStateTest {
     private val committed = mutableListOf<List<Long>>()
-    private val state = WorkoutExerciseReorderState { committed += it }.apply {
+    private val haptics = mutableListOf<HapticFeedbackType>()
+    private val fakeHaptic = object : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            haptics += hapticFeedbackType
+        }
+    }
+    private val state = WorkoutExerciseReorderState(
+        onCommit = { committed += it },
+        haptic = fakeHaptic,
+    ).apply {
         onMeasured(1, 100); onMeasured(2, 60); onMeasured(3, 140)
     }
     private val source = listOf(1L, 2L, 3L)
 
-    @Test fun `troca so depois de metade da altura do vizinho`() {
+    @Test fun `troca so depois de metade da altura do vizinho mais histerese e aciona haptico`() {
         state.start(1, source)
-        state.dragBy(29f)
+        assertEquals(1, haptics.size)
+        // Vizinho 2 tem altura 60px -> limiar = 30 + min(8, 60 * 0.15) = 38px.
+        state.dragBy(37f)
         assertEquals(source, state.displayed(source) { it })
+        assertEquals(1, haptics.size)
+
         state.dragBy(2f)
         assertEquals(listOf(2L, 1L, 3L), state.displayed(source) { it })
-        assertEquals(-29f, state.dragOffsetY, 0.01f)
+        assertEquals(-21f, state.dragOffsetY, 0.01f)
+        assertEquals(2, haptics.size)
     }
 
     @Test fun `movimento rapido atravessa varios itens e confirma a ordem ao soltar`() {
         state.start(1, source)
-        state.dragBy(140f)
+        state.dragBy(145f)
         assertEquals(listOf(2L, 3L, 1L), state.displayed(source) { it })
         assertTrue(state.end(source))
         assertEquals(listOf(listOf(2L, 3L, 1L)), committed)
@@ -37,11 +54,37 @@ class WorkoutExerciseReorderStateTest {
 
     @Test fun `subir troca com o anterior e cancelar descarta a ordem`() {
         state.start(3, source)
-        state.dragBy(-31f)
+        state.dragBy(-39f)
         assertEquals(listOf(1L, 3L, 2L), state.displayed(source) { it })
         state.cancel()
         assertEquals(source, state.displayed(source) { it })
         assertTrue(committed.isEmpty())
+    }
+
+    @Test fun `arraste permanece estritamente contido dentro dos limites da divisao`() {
+        // Primeiro item não pode ultrapassar o topo da divisão.
+        state.start(1, source)
+        state.dragBy(-120f)
+        assertEquals(0f, state.dragOffsetY, 0.01f)
+        assertEquals(source, state.displayed(source) { it })
+
+        // Excesso para baixo atravessa até a última posição e trava em 0f (base da divisão).
+        state.dragBy(500f)
+        assertEquals(listOf(2L, 3L, 1L), state.displayed(source) { it })
+        assertEquals(0f, state.dragOffsetY, 0.01f)
+        state.cancel()
+
+        // Último item não pode ultrapassar a base da divisão.
+        state.start(3, source)
+        state.dragBy(150f)
+        assertEquals(0f, state.dragOffsetY, 0.01f)
+        assertEquals(source, state.displayed(source) { it })
+
+        // Excesso para cima atravessa até a primeira posição e trava em 0f (topo da divisão).
+        state.dragBy(-500f)
+        assertEquals(listOf(3L, 1L, 2L), state.displayed(source) { it })
+        assertEquals(0f, state.dragOffsetY, 0.01f)
+        state.cancel()
     }
 
     @Test fun `soltar na mesma posicao nao grava e lista unica nao arrasta`() {
@@ -59,5 +102,67 @@ class WorkoutExerciseReorderStateTest {
         state.end(source)
         state.clearPending()
         assertEquals(source, state.displayed(source) { it })
+    }
+
+    @Test fun `autoscroll compartilhado acelera nas bordas e respeita permissoes de direcao`() {
+        val down = ExerciseReorderDefaults.computeEdgeAutoscrollSpeed(
+            draggedTop = 700f,
+            bottomProbeY = 780f,
+            viewportStart = 0f,
+            viewportEnd = 800f,
+            edgeZone = 80f,
+            minSpeed = 200f,
+            maxSpeed = 1000f,
+            allowDown = true,
+            allowUp = false,
+            canScrollForward = true,
+            canScrollBackward = true,
+        )
+        assertTrue(down > 200f)
+
+        val blockedDown = ExerciseReorderDefaults.computeEdgeAutoscrollSpeed(
+            draggedTop = 700f,
+            bottomProbeY = 780f,
+            viewportStart = 0f,
+            viewportEnd = 800f,
+            edgeZone = 80f,
+            minSpeed = 200f,
+            maxSpeed = 1000f,
+            allowDown = true,
+            allowUp = false,
+            canScrollForward = false,
+            canScrollBackward = true,
+        )
+        assertEquals(0f, blockedDown, 0.01f)
+
+        val up = ExerciseReorderDefaults.computeEdgeAutoscrollSpeed(
+            draggedTop = 20f,
+            bottomProbeY = 90f,
+            viewportStart = 0f,
+            viewportEnd = 800f,
+            edgeZone = 80f,
+            minSpeed = 200f,
+            maxSpeed = 1000f,
+            allowDown = false,
+            allowUp = true,
+            canScrollForward = true,
+            canScrollBackward = true,
+        )
+        assertTrue(up < -200f)
+
+        val middle = ExerciseReorderDefaults.computeEdgeAutoscrollSpeed(
+            draggedTop = 300f,
+            bottomProbeY = 380f,
+            viewportStart = 0f,
+            viewportEnd = 800f,
+            edgeZone = 80f,
+            minSpeed = 200f,
+            maxSpeed = 1000f,
+            allowDown = true,
+            allowUp = true,
+            canScrollForward = true,
+            canScrollBackward = true,
+        )
+        assertEquals(0f, middle, 0.01f)
     }
 }

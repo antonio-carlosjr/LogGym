@@ -1,34 +1,13 @@
 package com.loggym.ui.plans
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-
-import com.loggym.ui.components.LoadError
-import com.loggym.ui.components.OperationError
-import com.loggym.R
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,15 +15,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -52,51 +29,75 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
-import com.loggym.ui.theme.LogGymSpacing
+import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.loggym.domain.model.summary
-import com.loggym.domain.model.TrackingType
-import com.loggym.domain.model.Exercise
+import com.loggym.R
 import com.loggym.domain.model.Plan
 import com.loggym.domain.model.Workout
 import com.loggym.domain.model.WorkoutExercise
-import com.loggym.ui.components.labels
+import com.loggym.domain.model.summary
+import com.loggym.ui.components.ExerciseDragPlaceholder
+import com.loggym.ui.components.ExerciseReorderDefaults
+import com.loggym.ui.components.ExerciseTargetDialog
+import com.loggym.ui.components.LoadError
+import com.loggym.ui.components.OperationError
+import com.loggym.ui.components.PickExerciseDialog
 import com.loggym.ui.exercises.filterExercises
+import com.loggym.ui.theme.LogGymSpacing
 import com.loggym.ui.util.restLabel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +109,7 @@ fun PlanEditorScreen(
 ) {
     val resources = LocalResources.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
     val operationFailed by viewModel.operationFailed.collectAsStateWithLifecycle()
     val dialog by viewModel.dialog.collectAsStateWithLifecycle()
     val libraryFailed by viewModel.libraryFailed.collectAsStateWithLifecycle()
@@ -149,6 +151,8 @@ fun PlanEditorScreen(
             PlanContent(
                 plan = plan,
                 focusWorkoutId = effectiveFocusWorkoutId,
+                busy = busy,
+                hasOpenDialog = dialog != null,
                 viewModel = viewModel,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -198,10 +202,19 @@ fun PlanEditorScreen(
                 onCreate = onCreateExercise,
             )
         }
-        is PlanEditorDialog.Target -> TargetDialog(
-            dialog = current,
+        is PlanEditorDialog.Target -> ExerciseTargetDialog(
+            exerciseName = current.exerciseName,
+            form = current.form,
+            error = current.error,
+            confirmEnabled = !busy,
             onChange = viewModel::updateTargetForm,
             onSave = viewModel::saveTarget,
+            onDismiss = viewModel::dismissDialog,
+        )
+        is PlanEditorDialog.ApplyToDraft -> ApplyToDraftDialog(
+            dialog = current,
+            enabled = !busy,
+            onConfirm = viewModel::confirmApplyToDraft,
             onDismiss = viewModel::dismissDialog,
         )
         null -> Unit
@@ -212,6 +225,8 @@ fun PlanEditorScreen(
 private fun PlanContent(
     plan: Plan,
     focusWorkoutId: Long?,
+    busy: Boolean,
+    hasOpenDialog: Boolean,
     viewModel: PlanEditorViewModel,
     modifier: Modifier,
 ) {
@@ -219,6 +234,8 @@ private fun PlanContent(
     val listState = rememberLazyListState()
     var focusHandled by rememberSaveable(focusWorkoutId) { mutableStateOf(false) }
     var highlightedWorkoutId by rememberSaveable(focusWorkoutId) { mutableStateOf<Long?>(null) }
+    var viewportBounds by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+    var activeDragWorkoutId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(focusWorkoutId, plan.workouts) {
         if (focusWorkoutId != null && !focusHandled) {
@@ -241,7 +258,10 @@ private fun PlanContent(
 
     LazyColumn(
         state = listState,
-        modifier = modifier,
+        modifier = modifier.onGloballyPositioned { coordinates ->
+            val rect = coordinates.boundsInRoot()
+            viewportBounds = rect.top to rect.bottom
+        },
         contentPadding = PaddingValues(LogGymSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
     ) {
@@ -266,6 +286,18 @@ private fun PlanContent(
                 isFirst = workout.id == plan.workouts.first().id,
                 isLast = workout.id == plan.workouts.last().id,
                 highlighted = workout.id == highlightedWorkoutId,
+                listState = listState,
+                viewportBoundsProvider = { viewportBounds },
+                busy = busy,
+                hasOpenDialog = hasOpenDialog,
+                otherDivisionDragging = activeDragWorkoutId != null && activeDragWorkoutId != workout.id,
+                onDragActiveChange = { active ->
+                    if (active) {
+                        activeDragWorkoutId = workout.id
+                    } else if (activeDragWorkoutId == workout.id) {
+                        activeDragWorkoutId = null
+                    }
+                },
                 viewModel = viewModel,
             )
         }
@@ -284,14 +316,61 @@ private fun WorkoutCard(
     isFirst: Boolean,
     isLast: Boolean,
     highlighted: Boolean,
+    listState: LazyListState,
+    viewportBoundsProvider: () -> Pair<Float, Float>?,
+    busy: Boolean,
+    hasOpenDialog: Boolean,
+    otherDivisionDragging: Boolean,
+    onDragActiveChange: (Boolean) -> Unit,
     viewModel: PlanEditorViewModel,
 ) {
     val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val targetBorder = if (highlighted) MaterialTheme.colorScheme.primary else Color.Transparent
     val borderColor by animateColorAsState(targetBorder, tween(350), label = "workoutFocusBorder")
     val targetContainer = if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
         else MaterialTheme.colorScheme.surface
     val containerColor by animateColorAsState(targetContainer, tween(350), label = "workoutFocusContainer")
+
+    var containerTop by remember { mutableStateOf<Float?>(null) }
+    val currentViewportBoundsProvider by rememberUpdatedState(viewportBoundsProvider)
+    val currentOnDragActiveChange by rememberUpdatedState(onDragActiveChange)
+
+    val reorder = remember(workout.id, listState, scope, haptic, density) {
+        lateinit var state: WorkoutExerciseReorderState
+        state = WorkoutExerciseReorderState(
+            onCommit = { ids ->
+                if (!viewModel.reorderExercises(workout.id, ids)) {
+                    state.clearPending()
+                }
+            },
+            listState = listState,
+            scope = scope,
+            haptic = haptic,
+            density = density,
+            viewportBoundsProvider = { currentViewportBoundsProvider() },
+            containerTopProvider = { containerTop },
+        )
+        state
+    }
+    val operationFailed by viewModel.operationFailed.collectAsStateWithLifecycle()
+    LaunchedEffect(operationFailed) { if (operationFailed) reorder.clearPending() }
+    LaunchedEffect(busy, hasOpenDialog, otherDivisionDragging) {
+        if ((busy || hasOpenDialog || otherDivisionDragging) && reorder.draggedId != null) {
+            reorder.cancel()
+        }
+    }
+    LaunchedEffect(reorder.draggedId != null) {
+        currentOnDragActiveChange(reorder.draggedId != null)
+    }
+    DisposableEffect(reorder) {
+        onDispose {
+            currentOnDragActiveChange(false)
+            reorder.dispose()
+        }
+    }
 
     Card(
         modifier = Modifier
@@ -306,58 +385,73 @@ private fun WorkoutCard(
         Column(
             modifier = if (highlighted) Modifier.testTag("plan-editor-workout-highlighted-${workout.id}") else Modifier,
         ) {
-        // O nome divide a linha com as ações; só empilha em telas muito estreitas ou fonte ampliada.
-        com.loggym.ui.components.AdaptiveActionHeader(workout.name, 192.dp,
-            Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), minTitleWidth = 72.dp) {
-            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.moveWorkout(workout, -1) }, enabled = !isFirst) {
-                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = resources.getString(R.string.ui_mover_1_s_para_cima, workout.name))
+            // O nome divide a linha com as ações; só empilha em telas muito estreitas ou fonte ampliada.
+            com.loggym.ui.components.AdaptiveActionHeader(
+                workout.name, 192.dp,
+                Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                minTitleWidth = 72.dp,
+            ) {
+                IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.moveWorkout(workout, -1) }, enabled = !isFirst) {
+                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = resources.getString(R.string.ui_mover_1_s_para_cima, workout.name))
+                }
+                IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.moveWorkout(workout, +1) }, enabled = !isLast) {
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = resources.getString(R.string.ui_mover_1_s_para_baixo, workout.name))
+                }
+                IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.openRenameWorkout(workout) }) {
+                    Icon(Icons.Filled.Edit, contentDescription = resources.getString(R.string.ui_renomear_1_s, workout.name))
+                }
+                IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.requestDeleteWorkout(workout) }) {
+                    Icon(Icons.Filled.Delete, contentDescription = resources.getString(R.string.ui_excluir_1_s_2, workout.name))
+                }
             }
-            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.moveWorkout(workout, +1) }, enabled = !isLast) {
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = resources.getString(R.string.ui_mover_1_s_para_baixo, workout.name))
+            HorizontalDivider()
+            val persistedIds = workout.exercises.map { it.id }
+            val displayed = reorder.displayed(workout.exercises) { it.id }
+            val displayedIds = displayed.map { it.id }
+            val canReorderDivision = displayed.size > 1 && !busy && !hasOpenDialog && !otherDivisionDragging
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("plan-editor-workout-exercises-${workout.id}")
+                    .onGloballyPositioned { containerTop = it.boundsInRoot().top },
+            ) {
+                var cumulativeSlotTop = 0
+                displayed.forEachIndexed { index, item ->
+                    val slotTopY = cumulativeSlotTop
+                    cumulativeSlotTop += reorder.heightOf(item.id)
+                    key(item.id) {
+                        WorkoutExerciseRow(
+                            item = item,
+                            isFirst = index == 0,
+                            isLast = index == displayed.lastIndex,
+                            canReorder = canReorderDivision,
+                            isDragging = reorder.draggedId == item.id,
+                            isSettling = reorder.settlingId == item.id,
+                            isAnyDragging = reorder.draggedId != null,
+                            slotTopY = slotTopY,
+                            dragOffsetY = { if (reorder.draggedId == item.id) reorder.dragOffsetY else 0f },
+                            settlingOffsetY = { if (reorder.settlingId == item.id) reorder.settlingOffsetY else 0f },
+                            onMeasured = { reorder.onMeasured(item.id, it) },
+                            onDragStart = { reorder.start(item.id, displayedIds) },
+                            onDrag = reorder::dragBy,
+                            onDragEnd = { reorder.end(persistedIds) },
+                            onDragCancel = reorder::cancel,
+                            onEdit = { viewModel.openEditTarget(workout, item) },
+                            onMoveUp = { viewModel.moveExercise(workout, item, -1) },
+                            onMoveDown = { viewModel.moveExercise(workout, item, +1) },
+                            onRemove = { viewModel.removeExercise(item) },
+                        )
+                    }
+                }
             }
-            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.openRenameWorkout(workout) }) {
-                Icon(Icons.Filled.Edit, contentDescription = resources.getString(R.string.ui_renomear_1_s, workout.name))
+            TextButton(
+                onClick = { viewModel.openPickExercise(workout) },
+                enabled = reorder.draggedId == null && !busy,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Text(resources.getString(R.string.ui_adicionar_exercicio), modifier = Modifier.padding(start = 8.dp))
             }
-            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = { viewModel.requestDeleteWorkout(workout) }) {
-                Icon(Icons.Filled.Delete, contentDescription = resources.getString(R.string.ui_excluir_1_s_2, workout.name))
-            }
-        }
-        HorizontalDivider()
-        val reorder = remember(workout.id) {
-            WorkoutExerciseReorderState { ids -> viewModel.reorderExercises(workout.id, ids) }
-        }
-        val operationFailed by viewModel.operationFailed.collectAsStateWithLifecycle()
-        LaunchedEffect(operationFailed) { if (operationFailed) reorder.clearPending() }
-        val persistedIds = workout.exercises.map { it.id }
-        val displayed = reorder.displayed(workout.exercises) { it.id }
-        val displayedIds = displayed.map { it.id }
-        displayed.forEachIndexed { index, item ->
-            WorkoutExerciseRow(
-                item = item,
-                isFirst = index == 0,
-                isLast = index == displayed.lastIndex,
-                canReorder = displayed.size > 1,
-                isDragging = reorder.draggedId == item.id,
-                isAnyDragging = reorder.draggedId != null,
-                dragOffsetY = { if (reorder.draggedId == item.id) reorder.dragOffsetY else 0f },
-                onMeasured = { reorder.onMeasured(item.id, it) },
-                onDragStart = { reorder.start(item.id, displayedIds) },
-                onDrag = reorder::dragBy,
-                onDragEnd = { reorder.end(persistedIds) },
-                onDragCancel = reorder::cancel,
-                onEdit = { viewModel.openEditTarget(workout, item) },
-                onMoveUp = { viewModel.moveExercise(workout, item, -1) },
-                onMoveDown = { viewModel.moveExercise(workout, item, +1) },
-                onRemove = { viewModel.removeExercise(item) },
-            )
-        }
-        TextButton(
-            onClick = { viewModel.openPickExercise(workout) },
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        ) {
-            Icon(Icons.Filled.Add, contentDescription = null)
-            Text(resources.getString(R.string.ui_adicionar_exercicio), modifier = Modifier.padding(start = 8.dp))
-        }
         }
     }
 }
@@ -369,8 +463,11 @@ private fun WorkoutExerciseRow(
     isLast: Boolean,
     canReorder: Boolean,
     isDragging: Boolean,
+    isSettling: Boolean,
     isAnyDragging: Boolean,
+    slotTopY: Int,
     dragOffsetY: () -> Float,
+    settlingOffsetY: () -> Float,
     onMeasured: (Int) -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -382,7 +479,7 @@ private fun WorkoutExerciseRow(
     onRemove: () -> Unit,
 ) {
     val resources = LocalResources.current
-    val haptic = LocalHapticFeedback.current
+    val slideScope = rememberCoroutineScope()
     val target = item.target
     val name = item.exercise.name
     // pointerInput sobrevive a recomposições: lê sempre os callbacks mais recentes (ordem persistida atual).
@@ -390,8 +487,39 @@ private fun WorkoutExerciseRow(
     val currentDrag by rememberUpdatedState(onDrag)
     val currentDragEnd by rememberUpdatedState(onDragEnd)
     val currentDragCancel by rememberUpdatedState(onDragCancel)
-    val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "plan-exercise-drag-elevation")
-    val dim by animateFloatAsState(if (isAnyDragging && !isDragging) 0.6f else 1f, label = "plan-exercise-drag-dim")
+
+    // Animação suave de deslocamento dos vizinhos quando trocam de posição durante o arraste.
+    var lastSlotTopY by remember { mutableIntStateOf(slotTopY) }
+    val neighborSlideOffset = remember { Animatable(0f) }
+    SideEffect {
+        if (lastSlotTopY != slotTopY) {
+            val delta = (lastSlotTopY - slotTopY).toFloat()
+            lastSlotTopY = slotTopY
+            if (!isDragging && !isSettling && isAnyDragging && abs(delta) > 0.5f) {
+                slideScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    neighborSlideOffset.snapTo(neighborSlideOffset.value + delta)
+                    neighborSlideOffset.animateTo(0f, ExerciseReorderDefaults.SettleSpring)
+                }
+            } else if (neighborSlideOffset.value != 0f) {
+                slideScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    neighborSlideOffset.snapTo(0f)
+                }
+            }
+        }
+    }
+
+    val elevation by animateDpAsState(
+        if (isDragging) ExerciseReorderDefaults.DragElevation else 0.dp,
+        label = "plan-exercise-drag-elevation",
+    )
+    val dim by animateFloatAsState(
+        if (isAnyDragging && !isDragging) ExerciseReorderDefaults.INACTIVE_ITEM_ALPHA else 1f,
+        label = "plan-exercise-drag-dim",
+    )
+    val itemScale by animateFloatAsState(
+        if (isDragging) ExerciseReorderDefaults.DRAG_SCALE else 1f,
+        label = "plan-exercise-drag-scale",
+    )
     // Setas por exercício foram substituídas pelo arraste; o TalkBack mantém mover para cima/baixo.
     val moveUpLabel = resources.getString(R.string.ui_mover_1_s_para_cima, name)
     val moveDownLabel = resources.getString(R.string.ui_mover_1_s_para_baixo, name)
@@ -399,59 +527,89 @@ private fun WorkoutExerciseRow(
         if (!isFirst) add(CustomAccessibilityAction(moveUpLabel) { onMoveUp(); true })
         if (!isLast) add(CustomAccessibilityAction(moveDownLabel) { onMoveDown(); true })
     }
-    Surface(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .zIndex(if (isDragging) 1f else 0f)
-            .onSizeChanged { onMeasured(it.height) }
-            .graphicsLayer {
-                translationY = dragOffsetY()
-                alpha = dim
-            }
-            .testTag("plan-exercise-${item.id}"),
-        color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
-        shadowElevation = elevation,
+            .zIndex(when {
+                isDragging -> 2f
+                isSettling -> 1f
+                else -> 0f
+            })
+            .onSizeChanged { onMeasured(it.height) },
     ) {
-        Row(
-            Modifier.fillMaxWidth().clickable(enabled = !isAnyDragging, onClick = onEdit)
-                .padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
+        if (isDragging) {
+            ExerciseDragPlaceholder(
                 Modifier
-                    .size(48.dp)
-                    .testTag("plan-exercise-drag-${item.id}")
-                    .semantics {
-                        contentDescription = resources.getString(R.string.exercise_drag_handle, name)
-                        if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
+                    .matchParentSize()
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .testTag("plan-exercise-drag-placeholder-${item.id}"),
+            )
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .graphicsLayer {
+                    translationY = when {
+                        isDragging -> dragOffsetY()
+                        isSettling -> settlingOffsetY()
+                        else -> neighborSlideOffset.value
                     }
-                    .pointerInput(item.id, canReorder) {
-                        if (!canReorder) return@pointerInput
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentDragStart()
-                            },
-                            onVerticalDrag = { change, amount -> change.consume(); currentDrag(amount) },
-                            onDragEnd = { currentDragEnd() },
-                            onDragCancel = { currentDragCancel() },
-                        )
-                    },
-                contentAlignment = Alignment.Center,
+                    scaleX = itemScale
+                    scaleY = itemScale
+                    alpha = dim
+                }
+                .testTag("plan-exercise-${item.id}"),
+            shape = ExerciseReorderDefaults.DragShape,
+            color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+            shadowElevation = elevation,
+            border = if (isDragging) ExerciseReorderDefaults.draggedBorder() else null,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painterResource(R.drawable.ic_drag_handle),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canReorder) 1f else 0.38f),
-                )
-            }
-            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                Text("${target.summary()} · ${restLabel(target.rest.seconds)}", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = onRemove, enabled = !isAnyDragging) {
-                Icon(Icons.Filled.Delete, contentDescription = resources.getString(R.string.ui_remover_1_s, name))
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .testTag("plan-exercise-drag-${item.id}")
+                        .semantics {
+                            contentDescription = resources.getString(R.string.exercise_drag_handle, name)
+                            if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
+                        }
+                        .pointerInput(item.id, canReorder) {
+                            if (!canReorder) return@pointerInput
+                            detectVerticalDragGestures(
+                                onDragStart = { currentDragStart() },
+                                onVerticalDrag = { change, amount -> change.consume(); currentDrag(amount) },
+                                onDragEnd = { currentDragEnd() },
+                                onDragCancel = { currentDragCancel() },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_drag_handle),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canReorder) 1f else 0.38f),
+                    )
+                }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clickable(enabled = !isAnyDragging, onClick = onEdit)
+                        .padding(vertical = 4.dp),
+                ) {
+                    Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    Text(
+                        "${target.summary()} · ${restLabel(target.rest.seconds)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), onClick = onRemove, enabled = !isAnyDragging) {
+                    Icon(Icons.Filled.Delete, contentDescription = resources.getString(R.string.ui_remover_1_s, name))
+                }
             }
         }
     }
@@ -488,152 +646,55 @@ private fun NameDialog(
 }
 
 @Composable
-private fun PickExerciseDialog(
-    query: String,
-    exercises: List<Exercise>,
-    onQueryChange: (String) -> Unit,
-    onPick: (Exercise) -> Unit,
-    onDismiss: () -> Unit,
-    failed: Boolean,
-    onRetry: () -> Unit,
-    initialIndex: Int,
-    initialOffset: Int,
-    onPosition: (Int, Int) -> Unit,
-    onCreate: () -> Unit,
-) {
-    val resources = LocalResources.current
-    val listState = rememberLazyListState(initialIndex, initialOffset)
-    var previousQuery by remember { mutableStateOf(query) }
-    LaunchedEffect(query) {
-        if (previousQuery != query) { listState.scrollToItem(0); previousQuery = query }
-    }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (index, offset) -> onPosition(index, offset) }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(resources.getString(R.string.ui_adicionar_exercicio)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    placeholder = { Text(resources.getString(R.string.ui_buscar_exercicio)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (failed) LoadError(onRetry)
-                else if (exercises.isEmpty()) Text(resources.getString(R.string.ui_nenhum_exercicio_encontrado))
-                TextButton(onClick = {
-                    onPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-                    onCreate()
-                }) { Text(resources.getString(R.string.create_exercise)) }
-                LazyColumn(Modifier.heightIn(max = 360.dp), state = listState) {
-                    items(exercises, key = { it.id }) { exercise ->
-                        ListItem(
-                            headlineContent = { Text(exercise.name) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            supportingContent = {
-                                val groups = exercise.muscleGroups.labels()
-                                if (groups.isNotEmpty()) Text(groups)
-                            },
-                            modifier = Modifier.clickable { onPick(exercise) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(resources.getString(R.string.ui_cancelar)) } },
-    )
-}
-
-@Composable
-private fun TargetDialog(
-    dialog: PlanEditorDialog.Target,
-    onChange: ((TargetForm) -> TargetForm) -> Unit,
-    onSave: () -> Unit,
+private fun ApplyToDraftDialog(
+    dialog: PlanEditorDialog.ApplyToDraft,
+    enabled: Boolean,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val resources = LocalResources.current
-    val form = dialog.form
+    val message = when (val change = dialog.change) {
+        is DraftSyncChange.AddExercise ->
+            resources.getString(R.string.plan_apply_to_draft_add, change.exerciseName, dialog.workoutName)
+        is DraftSyncChange.UpdateExerciseTarget ->
+            resources.getString(R.string.plan_apply_to_draft_update, change.exerciseName, dialog.workoutName)
+        is DraftSyncChange.RemoveExercise -> if (change.completedSetsCount > 0) {
+            resources.getQuantityString(
+                R.plurals.plan_apply_to_draft_remove_completed,
+                change.completedSetsCount,
+                change.exerciseName,
+                dialog.workoutName,
+                change.completedSetsCount,
+            )
+        } else {
+            resources.getString(R.string.plan_apply_to_draft_remove, change.exerciseName, dialog.workoutName)
+        }
+        is DraftSyncChange.ReorderExercises ->
+            resources.getString(R.string.plan_apply_to_draft_reorder, dialog.workoutName)
+        is DraftSyncChange.RenameWorkout ->
+            resources.getString(R.string.plan_apply_to_draft_rename, change.newName)
+    }
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(dialog.exerciseName) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
+        onDismissRequest = { if (enabled) onDismiss() },
+        title = { Text(resources.getString(R.string.plan_apply_to_draft_title)) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                enabled = enabled,
+                modifier = Modifier.testTag("apply-to-draft-confirm"),
             ) {
-                NumberField(resources.getString(R.string.ui_series), form.sets) { value -> onChange { it.copy(sets = value) } }
-                if (form.trackingType == TrackingType.TIME) {
-                    NumberField(resources.getString(R.string.ui_duracao_por_serie_s), form.durationSeconds, maxDigits = 6) { value -> onChange { it.copy(durationSeconds = value) } }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
-                        RepetitionMode.entries.forEach { mode ->
-                            FilterChip(selected = form.repetitionMode == mode,
-                                onClick = { onChange { it.copy(repetitionMode = mode) } },
-                                label = { Text(resources.getString(if (mode == RepetitionMode.FIXED) R.string.reps_fixed else R.string.reps_range)) })
-                        }
-                    }
-                    if (form.repetitionMode == RepetitionMode.FIXED) {
-                        NumberField(resources.getString(R.string.ui_repeticoes), form.fixedReps) { value -> onChange { it.copy(fixedReps = value) } }
-                    } else Row(horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
-                        NumberField(resources.getString(R.string.ui_rep_min), form.repMin, Modifier.weight(1f)) { value -> onChange { it.copy(repMin = value) } }
-                        NumberField(resources.getString(R.string.ui_rep_max), form.repMax, Modifier.weight(1f)) { value -> onChange { it.copy(repMax = value) } }
-                    }
-                }
-                Text(resources.getString(R.string.rest_title), style = MaterialTheme.typography.labelLarge)
-                OutlinedTextField(
-                        value = form.restSeconds,
-                        onValueChange = { value -> onChange { it.copy(restSeconds = value) } },
-                        label = { Text(resources.getString(R.string.rest_seconds)) },
-                        singleLine = true,
-                        isError = form.restValue == null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
-                    OutlinedButton(onClick = { onChange { it.adjustRest(-1) } }, enabled = form.restValue != null) { Text(resources.getString(R.string.ui_15_s)) }
-                    OutlinedButton(onClick = { onChange { it.adjustRest(+1) } }, enabled = form.restValue != null) { Text(resources.getString(R.string.ui_15_s_2)) }
-                }
-                dialog.error?.let { error ->
-                    Text(error.message(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-                // RF-143: o padrão só entra por escolha do usuário.
-                AssistChip(onClick = { onChange { it.withDefault() } }, label = { Text(if (form.trackingType == TrackingType.TIME) resources.getString(R.string.ui_usar_padrao_3_30_s_1_30) else resources.getString(R.string.ui_usar_padrao_3_812_1_30)) })
+                Text(resources.getString(R.string.plan_apply_to_draft_confirm))
             }
         },
-        confirmButton = { TextButton(onClick = onSave) { Text(resources.getString(R.string.ui_salvar)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(resources.getString(R.string.ui_cancelar)) } },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = enabled,
+                modifier = Modifier.testTag("apply-to-draft-dismiss"),
+            ) {
+                Text(resources.getString(R.string.plan_apply_to_draft_dismiss))
+            }
+        },
     )
-}
-
-@Composable
-private fun NumberField(label: String, value: String, modifier: Modifier = Modifier, maxDigits: Int = TargetForm.MAX_DIGITS, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { if (it.length <= maxDigits) onChange(it) },
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = modifier.fillMaxWidth(),
-    )
-}
-
-@Composable
-private fun TargetFormError.message(): String {
-    val resources = LocalResources.current
-    return when (this) {
-    TargetFormError.INVALID_REST -> resources.getString(R.string.invalid_rest)
-    TargetFormError.INVALID_DURATION -> resources.getString(R.string.ui_informe_uma_duracao_em_segundos_maior_que_zero)
-    TargetFormError.MISSING_SETS -> resources.getString(R.string.ui_informe_a_quantidade_de_series)
-    TargetFormError.INVALID_SETS -> resources.getString(R.string.ui_as_series_devem_ser_maiores_que_zero)
-    TargetFormError.MISSING_REPS -> resources.getString(R.string.ui_informe_a_faixa_de_repeticoes)
-    TargetFormError.INVALID_REPS -> resources.getString(R.string.invalid_reps_prescription)
-    TargetFormError.MIN_GREATER_THAN_MAX -> resources.getString(R.string.ui_a_repeticao_minima_nao_pode_ser_maior_que_a_maxima)
-}
-
 }

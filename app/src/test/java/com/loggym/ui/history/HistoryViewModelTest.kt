@@ -71,6 +71,12 @@ class HistoryViewModelTest {
         override suspend fun addSet(sessionExerciseId: Long) = Unit
         override suspend fun clearExerciseSets(sessionExerciseId: Long) = false
         override suspend fun reorderExercises(sessionId: Long, orderedSessionExerciseIds: List<Long>) = false
+        override suspend fun addExerciseToSession(sessionId: Long, exerciseId: Long, target: ExerciseTarget): Long? = null
+        override suspend fun updateExerciseTargetInDraft(sessionId: Long, exerciseId: Long, target: ExerciseTarget) = false
+        override suspend fun removeExerciseFromDraft(sessionId: Long, exerciseId: Long) = false
+        override suspend fun removeSessionExercise(sessionId: Long, sessionExerciseId: Long) = false
+        override suspend fun reorderDraftExercisesByExerciseIds(sessionId: Long, orderedExerciseIds: List<Long>) = false
+        override suspend fun renameDraftWorkout(sessionId: Long, workoutName: String) = false
         override suspend fun removeSet(setId: Long) = false
         override suspend fun skipRest(sessionId: Long) = Unit
         override suspend fun finishSession(sessionId: Long): FinishSessionResult = error("Não utilizado")

@@ -203,10 +203,29 @@ class SessionGesturesAndActionsTest {
         val header1TopAfter = compose.onNodeWithTag("exercise-header-$ex1Id").fetchSemanticsNode().boundsInRoot.top
         assertTrue("Remada curvada deve aparecer acima de Supino reto após o arraste", header2TopAfter < header1TopAfter)
 
-        // Move o 3º exercício (Prancha) para cima usando o menu acessível
+        // Menu de três pontos não exibe mais Mover para cima/baixo; reordenação segue via arraste.
         compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("exercise-header-$ex3Id"))
         compose.onNodeWithContentDescription("Mais opções de Prancha").performClick()
-        compose.onNodeWithText("Mover para cima").performClick()
+        assertTrue(compose.onAllNodesWithText("Mover para cima").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Mover para baixo").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Remover exercício").assertIsDisplayed()
+        compose.onNodeWithText("Limpar exercício").assertIsDisplayed()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+
+        // Arrasta o 3º exercício (Prancha) para cima além de Supino reto.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("exercise-header-$ex3Id"))
+        val dragUpDistance = ex1Height + with(compose.density) { 52.dp.toPx() }
+        compose.onNodeWithTag("exercise-drag-$ex3Id").performTouchInput {
+            down(center)
+            val steps = 8
+            val stepY = -dragUpDistance / steps
+            repeat(steps) {
+                moveBy(Offset(0f, stepY))
+                advanceEventTime(50L)
+            }
+            up()
+        }
         compose.waitUntil(10_000) {
             runBlocking { sessions.observeDraft().first()?.exercises?.map { it.id } == listOf(ex2Id, ex3Id, ex1Id) }
         }

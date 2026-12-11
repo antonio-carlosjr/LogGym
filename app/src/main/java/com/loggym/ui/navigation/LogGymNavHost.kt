@@ -36,6 +36,7 @@ import com.loggym.ui.onboarding.OnboardingScreen
 import com.loggym.ui.plans.PlanEditorScreen
 import com.loggym.ui.plans.PlansScreen
 import com.loggym.ui.session.SessionScreen
+import com.loggym.ui.session.SessionViewModel
 import com.loggym.ui.settings.SettingsScreen
 import com.loggym.ui.statistics.StatisticsScreen
 
@@ -158,16 +159,35 @@ fun LogGymNavHost(
         }
         composable<ExerciseCreateRoute> { entry ->
             ExerciseCreateScreen(onBack = navigateBack, onSaved = { id ->
-                // Only the plan picker consumes the result; the library keeps its own query/filter.
+                // O seletor de plano e o seletor de exercício livre da sessão consomem o exercício criado.
                 if (navController.currentBackStackEntry == entry) {
-                    navController.previousBackStackEntry?.takeIf { it.destination.hasRoute<PlanEditorRoute>() }
-                        ?.savedStateHandle?.set("createdExerciseId", id)
+                    navController.previousBackStackEntry?.takeIf {
+                        it.destination.hasRoute<PlanEditorRoute>() || it.destination.hasRoute<SessionRoute>()
+                    }?.savedStateHandle?.set("createdExerciseId", id)
                     navController.popBackStack()
                 }
             })
         }
-        composable<SessionRoute> {
-            SessionScreen(onBack = navigateBack)
+        composable<SessionRoute> { entry ->
+            val viewModel = hiltViewModel<SessionViewModel>(entry)
+            val lifecycle by entry.lifecycle.currentStateFlow.collectAsState()
+            val created by entry.savedStateHandle.getStateFlow<Long?>("createdExerciseId", null).collectAsState()
+            LaunchedEffect(lifecycle, created) {
+                if (lifecycle == Lifecycle.State.RESUMED) {
+                    viewModel.resumePicker(created)
+                    entry.savedStateHandle["createdExerciseId"] = null
+                }
+            }
+            SessionScreen(
+                onBack = navigateBack,
+                onCreateExercise = {
+                    if (navController.currentBackStackEntry == entry && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                        viewModel.suspendPicker()
+                        navController.navigate(ExerciseCreateRoute)
+                    }
+                },
+                viewModel = viewModel,
+            )
         }
         composable<HistoryRoute> { entry -> RootEntry(entry, locks) {
             HistoryScreen(onOpenSession = { navController.navigate(HistoryDetailRoute(it)) })

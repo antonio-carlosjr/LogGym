@@ -598,10 +598,120 @@ class SessionViewModelTest {
         assertEquals(35_000L, pausedByClear.accumulatedMillis)
     }
 
+    @Test fun addingFreeExerciseValidatesTargetSavesIntoDraftAndResumesPickerAfterCreate() = runTest(dispatcher) {
+        val libraryFlow = MutableStateFlow(
+            listOf(
+                Exercise(10L, "Elevação lateral", setOf(MuscleGroup.SHOULDERS), "", "", false, TrackingType.WEIGHT_REPS),
+                Exercise(11L, "Prancha lateral", setOf(MuscleGroup.ABS), "", "", false, TrackingType.TIME),
+            ),
+        )
+        val fakeExercises = object : com.loggym.domain.repository.ExerciseRepository {
+            override fun observeAll() = libraryFlow
+            override suspend fun createCustom(draft: com.loggym.domain.repository.ExerciseDraft) =
+                error("Não utilizado")
+            override suspend fun updateCustom(exerciseId: Long, draft: com.loggym.domain.repository.ExerciseDraft) =
+                error("Não utilizado")
+            override suspend fun updateUserNote(exerciseId: Long, note: String?) = Unit
+            override suspend fun countPlanUsages(exerciseId: Long) = 0
+            override suspend fun deleteCustom(exerciseId: Long) = false
+        }
+        val handle = androidx.lifecycle.SavedStateHandle()
+        val sessionVm = SessionViewModel(
+            repository = repository,
+            clock = clock,
+            persistence = persistence,
+            preferences = preferences,
+            draftTimerStore = draftTimerStore,
+            exerciseRepository = fakeExercises,
+            savedStateHandle = handle,
+        )
+        val collectJob = backgroundScope.launch(dispatcher) { sessionVm.library.collect {} }
+        runCurrent()
+
+        // Abre seletor, busca e suspende/retoma após criar exercício personalizado
+        sessionVm.openAddExercise()
+        assertEquals(SessionAddExerciseDialog.PickExercise(""), sessionVm.addExerciseDialog.value)
+        sessionVm.onAddExerciseQueryChange("lateral")
+        sessionVm.rememberPickerPosition(2, 15)
+        sessionVm.suspendPicker()
+        assertNull(sessionVm.addExerciseDialog.value)
+
+        // Cancelar criação preserva busca e posição
+        sessionVm.resumePicker(null)
+        assertEquals(SessionAddExerciseDialog.PickExercise("lateral"), sessionVm.addExerciseDialog.value)
+        assertEquals(2, sessionVm.pickerIndex)
+        assertEquals(15, sessionVm.pickerOffset)
+
+        // Criar exercício novo preenche busca com o nome dele ao retornar
+        sessionVm.suspendPicker()
+        val created = Exercise(12L, "Crucifixo invertido", setOf(MuscleGroup.SHOULDERS), "", "", true, TrackingType.WEIGHT_REPS)
+        libraryFlow.value = libraryFlow.value + created
+        sessionVm.resumePicker(created.id)
+        runCurrent()
+        assertEquals(SessionAddExerciseDialog.PickExercise("Crucifixo invertido"), sessionVm.addExerciseDialog.value)
+
+        // Seleciona exercício, valida formulário vazio e salva com padrão
+        sessionVm.pickExerciseToAdd(created)
+        val targetDialog = sessionVm.addExerciseDialog.value as SessionAddExerciseDialog.Target
+        assertEquals(created.id, targetDialog.exerciseId)
+        sessionVm.saveAddedExercise()
+        assertEquals(
+            com.loggym.ui.plans.TargetFormError.MISSING_SETS,
+            (sessionVm.addExerciseDialog.value as SessionAddExerciseDialog.Target).error,
+        )
+
+        sessionVm.updateAddExerciseForm { it.withDefault() }
+        sessionVm.saveAddedExercise()
+        runCurrent()
+
+        assertNull(sessionVm.addExerciseDialog.value)
+        assertEquals(com.loggym.R.string.session_exercise_added, sessionVm.uiState.value.message)
+        assertEquals(1, repository.addedExercises.size)
+        assertEquals(created.id, repository.addedExercises.single().second)
+        assertEquals(3, sessionVm.uiState.value.session!!.exercises.size)
+        collectJob.cancel()
+    }
+
     private class MutableClock(var now: Instant = Instant.parse("2026-10-22T12:00:00Z")) : Clock() {
         override fun instant() = now
         override fun getZone(): ZoneId = ZoneOffset.UTC
         override fun withZone(zone: ZoneId): Clock = Clock.fixed(now, zone)
+    }
+
+    @Test
+    fun removeSessionExerciseCancelsDebouncesClearsRestWhenEmptyAndKeepsRemainingExercises() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        repository.draft.value = repository.draft.value!!.copy(
+            restTimer = RestTimer(Instant.EPOCH, Instant.EPOCH.plusSeconds(60)),
+        )
+        val vm = SessionViewModel(repository, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))
+        runCurrent()
+
+        vm.edit(10) { it.copy(weight = "55") }
+        vm.requestRemoveExercise(1)
+        assertEquals(SessionDialog.REMOVE_EXERCISE, vm.uiState.value.dialog)
+        assertEquals(1L, vm.uiState.value.removeExerciseId)
+
+        vm.confirmRemoveExercise()
+        runCurrent()
+        assertNull(vm.uiState.value.dialog)
+        assertNull(vm.uiState.value.removeExerciseId)
+        assertEquals(com.loggym.R.string.session_exercise_removed, vm.uiState.value.message)
+        assertEquals(listOf(2L), vm.uiState.value.session!!.exercises.map { it.id })
+        assertEquals(0, vm.uiState.value.session!!.exercises.single().position)
+        assertFalse(10L in vm.uiState.value.entries)
+        assertNull(repository.updates[10L])
+        // Ainda resta um exercício: descanso permanece até remover o último.
+        assertNotNull(vm.uiState.value.session!!.restTimer)
+
+        // Remover o último exercício limpa o descanso ativo e deixa a lista vazia.
+        vm.requestRemoveExercise(2)
+        vm.confirmRemoveExercise()
+        runCurrent()
+        assertTrue(vm.uiState.value.session!!.exercises.isEmpty())
+        assertNull(vm.uiState.value.session!!.restTimer)
+        assertNull(vm.uiState.value.remainingSeconds)
+        assertTrue(vm.uiState.value.entries.isEmpty())
     }
 
     private class FakeRepository : SessionRepository {
@@ -646,6 +756,48 @@ class SessionViewModelTest {
             draft.value = session.copy(exercises = orderedSessionExerciseIds.mapIndexed { idx, id -> byId.getValue(id).copy(position = idx) })
             return true
         }
+        val addedExercises = mutableListOf<Triple<Long, Long, ExerciseTarget>>()
+        private var nextSessionExerciseId = 100L
+        private var nextSetId = 1000L
+        override suspend fun addExerciseToSession(sessionId: Long, exerciseId: Long, target: ExerciseTarget): Long? {
+            check(!failWrites)
+            val session = draft.value ?: return null
+            if (session.id != sessionId) return null
+            val id = nextSessionExerciseId++
+            addedExercises += Triple(sessionId, exerciseId, target)
+            val newSets = (0 until target.targetSets).map { pos ->
+                SessionSet(nextSetId++, pos, null, null, false)
+            }
+            val newExercise = SessionExercise(
+                id = id,
+                exerciseId = exerciseId,
+                name = "Exercício #$exerciseId",
+                muscleGroups = emptySet(),
+                position = session.exercises.size,
+                target = target,
+                sets = newSets,
+            )
+            draft.value = session.copy(exercises = session.exercises + newExercise)
+            return id
+        }
+        override suspend fun updateExerciseTargetInDraft(sessionId: Long, exerciseId: Long, target: ExerciseTarget) = false
+        override suspend fun removeExerciseFromDraft(sessionId: Long, exerciseId: Long) = false
+        override suspend fun removeSessionExercise(sessionId: Long, sessionExerciseId: Long): Boolean {
+            check(!failWrites)
+            val session = draft.value ?: return false
+            if (session.id != sessionId) return false
+            val remaining = session.exercises
+                .filterNot { it.id == sessionExerciseId }
+                .mapIndexed { idx, ex -> ex.copy(position = idx) }
+            if (remaining.size == session.exercises.size) return false
+            draft.value = session.copy(
+                exercises = remaining,
+                restTimer = if (remaining.isEmpty()) null else session.restTimer,
+            )
+            return true
+        }
+        override suspend fun reorderDraftExercisesByExerciseIds(sessionId: Long, orderedExerciseIds: List<Long>) = false
+        override suspend fun renameDraftWorkout(sessionId: Long, workoutName: String) = false
         override fun observeHistory(): Flow<List<SessionSummary>> = flowOf(emptyList())
         override fun observeSession(sessionId: Long): Flow<Session?> = draft
         override suspend fun startSession(workoutId: Long): StartSessionResult = StartSessionResult.DraftAlreadyExists(1)

@@ -1,5 +1,6 @@
 package com.loggym.ui.session
 
+import androidx.lifecycle.SavedStateHandle
 import com.loggym.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,8 +9,12 @@ import com.loggym.domain.logic.WeightFormat
 import com.loggym.domain.model.*
 import com.loggym.domain.repository.DraftTimerRecord
 import com.loggym.domain.repository.DraftTimerStore
+import com.loggym.domain.repository.ExerciseRepository
 import com.loggym.domain.repository.InMemoryDraftTimerStore
 import com.loggym.domain.repository.SessionRepository
+import com.loggym.ui.plans.TargetForm
+import com.loggym.ui.plans.TargetFormError
+import com.loggym.ui.plans.TargetFormResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -52,7 +57,21 @@ data class SetEntry(
     }
 }
 
-enum class SessionDialog { FINISH, DISCARD, CLEAR_EXERCISE }
+enum class SessionDialog { FINISH, DISCARD, CLEAR_EXERCISE, REMOVE_EXERCISE }
+
+sealed interface SessionAddExerciseDialog {
+    /** UX-FB-04: seleção de exercício livre da biblioteca para o treino em andamento. */
+    data class PickExercise(val query: String = "") : SessionAddExerciseDialog
+
+    /** UX-FB-04: definição de séries, faixa/duração e descanso do exercício livre. */
+    data class Target(
+        val exerciseId: Long,
+        val exerciseName: String,
+        val form: TargetForm = TargetForm(),
+        val error: TargetFormError? = null,
+    ) : SessionAddExerciseDialog
+}
+
 data class SessionUiState(
     val isLoading: Boolean = true,
     val session: Session? = null,
@@ -63,6 +82,7 @@ data class SessionUiState(
     val message: Int? = null,
     val dialog: SessionDialog? = null,
     val clearExerciseId: Long? = null,
+    val removeExerciseId: Long? = null,
     val remainingSeconds: Long? = null,
     val elapsedSeconds: Long = 0L,
     val exitReady: Boolean = false,
@@ -77,6 +97,7 @@ data class SessionUiState(
     } ?: 0
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SessionViewModel @Inject constructor(
     private val repository: SessionRepository,
@@ -84,6 +105,8 @@ class SessionViewModel @Inject constructor(
     private val persistence: com.loggym.domain.backup.PersistenceCoordinator = com.loggym.domain.backup.PersistenceCoordinator(),
     private val preferences: com.loggym.domain.repository.UserPreferencesRepository? = null,
     private val draftTimerStore: DraftTimerStore = InMemoryDraftTimerStore(),
+    private val exerciseRepository: ExerciseRepository? = null,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     private val persistenceContext = persistence.context()
 
@@ -102,6 +125,127 @@ class SessionViewModel @Inject constructor(
     @Volatile private var timerRecord: DraftTimerRecord? = null
     @Volatile private var timerTerminated = false
     @Volatile private var timerPausedForExit = false
+
+    private val libraryRefresh = MutableStateFlow(0)
+    private val libraryFailure = MutableStateFlow(false)
+    val libraryFailed: StateFlow<Boolean> = libraryFailure.asStateFlow()
+    val library: StateFlow<List<Exercise>> = libraryRefresh.flatMapLatest {
+        exerciseRepository?.observeAll()
+            ?.onEach(::resolveCreatedExercise)
+            ?.onStart { libraryFailure.value = false }
+            ?.catch { libraryFailure.value = true; emit(emptyList()) }
+            ?: flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _addExerciseDialog = MutableStateFlow<SessionAddExerciseDialog?>(
+        if (savedStateHandle.get<Boolean>(KEY_PICKER_OPEN) == true &&
+            savedStateHandle.get<Boolean>(KEY_PICKER_SUSPENDED) != true
+        ) {
+            SessionAddExerciseDialog.PickExercise(savedStateHandle[KEY_PICKER_QUERY] ?: "")
+        } else {
+            null
+        },
+    )
+    val addExerciseDialog: StateFlow<SessionAddExerciseDialog?> = _addExerciseDialog.asStateFlow()
+
+    val pickerIndex: Int get() = savedStateHandle[KEY_PICKER_INDEX] ?: 0
+    val pickerOffset: Int get() = savedStateHandle[KEY_PICKER_OFFSET] ?: 0
+
+    fun rememberPickerPosition(index: Int, offset: Int) {
+        savedStateHandle[KEY_PICKER_INDEX] = index
+        savedStateHandle[KEY_PICKER_OFFSET] = offset
+    }
+
+    fun retryLibrary() {
+        libraryRefresh.update { it + 1 }
+    }
+
+    fun openAddExercise() {
+        if (!persistence.canEdit || state.value.busy || state.value.exitReady || state.value.session == null) return
+        savedStateHandle[KEY_PICKER_OPEN] = true
+        savedStateHandle[KEY_PICKER_QUERY] = ""
+        savedStateHandle[KEY_PICKER_SUSPENDED] = false
+        rememberPickerPosition(0, 0)
+        _addExerciseDialog.value = SessionAddExerciseDialog.PickExercise()
+    }
+
+    fun onAddExerciseQueryChange(query: String) {
+        savedStateHandle[KEY_PICKER_QUERY] = query
+        rememberPickerPosition(0, 0)
+        _addExerciseDialog.update {
+            if (it is SessionAddExerciseDialog.PickExercise) it.copy(query = query) else it
+        }
+    }
+
+    fun suspendPicker() {
+        savedStateHandle[KEY_PICKER_SUSPENDED] = true
+        _addExerciseDialog.value = null
+    }
+
+    fun resumePicker(createdId: Long?) {
+        if (savedStateHandle.get<Boolean>(KEY_PICKER_SUSPENDED) != true) return
+        savedStateHandle[KEY_PICKER_SUSPENDED] = false
+        if (savedStateHandle.get<Boolean>(KEY_PICKER_OPEN) != true) return
+        _addExerciseDialog.value = SessionAddExerciseDialog.PickExercise(savedStateHandle[KEY_PICKER_QUERY] ?: "")
+        if (createdId != null) {
+            savedStateHandle[KEY_PICKER_CREATED] = createdId
+            resolveCreatedExercise(library.value)
+        }
+    }
+
+    private fun resolveCreatedExercise(exercises: List<Exercise>) {
+        val id = savedStateHandle.get<Long>(KEY_PICKER_CREATED) ?: return
+        val exercise = exercises.firstOrNull { it.id == id } ?: return
+        if (savedStateHandle.get<Boolean>(KEY_PICKER_OPEN) != true) return
+        savedStateHandle[KEY_PICKER_QUERY] = exercise.name
+        rememberPickerPosition(0, 0)
+        _addExerciseDialog.value = SessionAddExerciseDialog.PickExercise(exercise.name)
+        savedStateHandle.remove<Long>(KEY_PICKER_CREATED)
+    }
+
+    fun pickExerciseToAdd(exercise: Exercise) {
+        if (_addExerciseDialog.value !is SessionAddExerciseDialog.PickExercise) return
+        savedStateHandle.remove<Boolean>(KEY_PICKER_OPEN)
+        savedStateHandle.remove<Long>(KEY_PICKER_CREATED)
+        _addExerciseDialog.value = SessionAddExerciseDialog.Target(
+            exerciseId = exercise.id,
+            exerciseName = exercise.name,
+            form = TargetForm(trackingType = exercise.trackingType),
+        )
+    }
+
+    fun updateAddExerciseForm(transform: (TargetForm) -> TargetForm) {
+        _addExerciseDialog.update {
+            if (it is SessionAddExerciseDialog.Target) it.copy(form = transform(it.form), error = null) else it
+        }
+    }
+
+    fun saveAddedExercise() {
+        val dialog = _addExerciseDialog.value as? SessionAddExerciseDialog.Target ?: return
+        when (val result = dialog.form.validate()) {
+            is TargetFormResult.Invalid -> _addExerciseDialog.value = dialog.copy(error = result.error)
+            is TargetFormResult.Valid -> operation {
+                cancelDebounces()
+                if (!flush()) return@operation
+                val sessionId = state.value.session?.id ?: return@operation
+                val addedId = repository.addExerciseToSession(sessionId, dialog.exerciseId, result.target)
+                if (addedId != null) {
+                    savedStateHandle.remove<Boolean>(KEY_PICKER_OPEN)
+                    savedStateHandle.remove<Long>(KEY_PICKER_CREATED)
+                    _addExerciseDialog.value = null
+                    state.update { it.copy(message = R.string.session_exercise_added) }
+                }
+            }
+        }
+    }
+
+    fun dismissAddExerciseDialog() {
+        if (state.value.busy) return
+        savedStateHandle.remove<Boolean>(KEY_PICKER_OPEN)
+        savedStateHandle.remove<Boolean>(KEY_PICKER_SUSPENDED)
+        savedStateHandle.remove<Long>(KEY_PICKER_CREATED)
+        _addExerciseDialog.value = null
+    }
 
     fun retryPreference() {
         preferenceObservation?.cancel()
@@ -474,6 +618,54 @@ class SessionViewModel @Inject constructor(
             }
         } finally { observe() }
     }
+
+    fun requestRemoveExercise(id: Long) {
+        if (persistence.canEdit && !state.value.busy && state.value.session?.exercises?.any { it.id == id } == true) {
+            invalidateAutomatic(state.value.session!!.exercises.first { it.id == id }.sets.map { it.id })
+            state.update {
+                it.copy(
+                    dialog = SessionDialog.REMOVE_EXERCISE,
+                    clearExerciseId = null,
+                    removeExerciseId = id,
+                    error = null,
+                )
+            }
+        }
+    }
+
+    fun confirmRemoveExercise() = operation {
+        val session = state.value.session ?: return@operation
+        val id = state.value.removeExerciseId ?: return@operation
+        val exercise = session.exercises.firstOrNull { it.id == id } ?: return@operation
+        val setIds = exercise.sets.map { it.id }.toSet()
+        invalidateAutomatic(setIds)
+        setIds.forEach { debounces.remove(it)?.cancel() }
+        // Nenhuma emissão anterior ao commit poderá restaurar o exercício removido.
+        observing?.cancelAndJoin()
+        observing = null
+        try {
+            check(repository.removeSessionExercise(session.id, id)) { "O exercício não pertence a um rascunho." }
+            state.update { current ->
+                val remaining = current.session?.exercises
+                    ?.filterNot { it.id == id }
+                    ?.mapIndexed { index, item -> item.copy(position = index) }
+                    .orEmpty()
+                val updatedSession = current.session?.copy(
+                    exercises = remaining,
+                    restTimer = if (remaining.isEmpty()) null else current.session.restTimer,
+                )
+                current.copy(
+                    session = updatedSession,
+                    entries = current.entries - setIds,
+                    remainingSeconds = if (remaining.isEmpty()) null else current.remainingSeconds,
+                    dialog = null,
+                    removeExerciseId = null,
+                    error = null,
+                    message = R.string.session_exercise_removed,
+                )
+            }
+        } finally { observe() }
+    }
     fun back() = operation {
         cancelDebounces()
         if (flush()) {
@@ -515,7 +707,9 @@ class SessionViewModel @Inject constructor(
     }
     fun confirmFinish() = operation { cancelDebounces(); finish() }
     fun requestDiscard() { if (!state.value.busy) state.update { it.copy(dialog = SessionDialog.DISCARD) } }
-    fun dismissDialog() { if (!state.value.busy) state.update { it.copy(dialog = null, clearExerciseId = null) } }
+    fun dismissDialog() {
+        if (!state.value.busy) state.update { it.copy(dialog = null, clearExerciseId = null, removeExerciseId = null) }
+    }
     fun confirmDiscard() = operation {
         cancelDebounces()
         val id = state.value.session?.id ?: return@operation
@@ -524,4 +718,13 @@ class SessionViewModel @Inject constructor(
         state.update { it.copy(entries = emptyMap(), dialog = null, exitReady = true) }
     }
     fun messageShown() { state.update { it.copy(message = null) } }
+
+    companion object {
+        private const val KEY_PICKER_OPEN = "sessionPickerOpen"
+        private const val KEY_PICKER_QUERY = "sessionPickerQuery"
+        private const val KEY_PICKER_SUSPENDED = "sessionPickerSuspended"
+        private const val KEY_PICKER_CREATED = "sessionPickerCreated"
+        private const val KEY_PICKER_INDEX = "sessionPickerIndex"
+        private const val KEY_PICKER_OFFSET = "sessionPickerOffset"
+    }
 }
