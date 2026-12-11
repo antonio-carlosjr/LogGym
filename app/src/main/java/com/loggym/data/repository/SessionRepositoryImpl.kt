@@ -27,6 +27,8 @@ import com.loggym.domain.repository.SessionRepository
 import com.loggym.domain.repository.UserPreferencesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import com.loggym.domain.rest.NoOpRestTimerController
+import com.loggym.domain.rest.RestTimerController
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import java.time.Clock
@@ -41,6 +43,7 @@ class SessionRepositoryImpl @Inject constructor(
     private val preferences: UserPreferencesRepository,
     private val coordinator: PersistenceCoordinator = PersistenceCoordinator(),
     private val draftTimerStore: DraftTimerStore = NoOpDraftTimerStore,
+    private val restTimerController: RestTimerController = NoOpRestTimerController,
 ) : SessionRepository {
 
     override fun observeDraft(): Flow<Session?> = sessionDao.observeDraft().map { it?.toDomain() }
@@ -145,19 +148,37 @@ class SessionRepositoryImpl @Inject constructor(
     }
     }
 
-    override suspend fun saveSetAndSetCompleted(setId: Long, values: SetValues, completed: Boolean) = coordinator.write { database.withTransaction {
-        val exercise = requireNotNull(sessionDao.getExerciseOfSet(setId))
-        check(sessionDao.countDraftExercise(exercise.id) > 0) { "O treino não está em andamento." }
-        val before = requireNotNull(sessionDao.getSet(setId))
-        values.validate(exercise.trackingType)
-        if (before.isCompleted == completed) return@withTransaction
-        sessionDao.updateSetValues(setId, values.weightKg, values.reps, values.durationSeconds)
-        check(sessionDao.updateSetCompleted(setId, completed) > 0)
-        if (completed) {
-            val timer = RestTimer.start(clock.instant(), Duration.ofSeconds(exercise.restSeconds.toLong()))
-            sessionDao.updateRest(exercise.sessionId, timer?.startedAt, timer?.endsAt)
+    override suspend fun saveSetAndSetCompleted(setId: Long, values: SetValues, completed: Boolean) {
+        var restUpdate: Triple<Long, Pair<String, String>, RestTimer?>? = null
+        coordinator.write {
+            database.withTransaction {
+                val exercise = requireNotNull(sessionDao.getExerciseOfSet(setId))
+                check(sessionDao.countDraftExercise(exercise.id) > 0) { "O treino não está em andamento." }
+                val before = requireNotNull(sessionDao.getSet(setId))
+                values.validate(exercise.trackingType)
+                if (before.isCompleted == completed) return@withTransaction
+                sessionDao.updateSetValues(setId, values.weightKg, values.reps, values.durationSeconds)
+                check(sessionDao.updateSetCompleted(setId, completed) > 0)
+                if (completed) {
+                    val timer = RestTimer.start(clock.instant(), Duration.ofSeconds(exercise.restSeconds.toLong()))
+                    sessionDao.updateRest(exercise.sessionId, timer?.startedAt, timer?.endsAt)
+                    val workoutName = sessionDao.getWorkoutName(exercise.sessionId).orEmpty()
+                    restUpdate = Triple(exercise.sessionId, workoutName to exercise.exerciseName, timer)
+                }
+            }
         }
-    }
+        restUpdate?.let { (sessionId, names, timer) ->
+            if (timer != null) {
+                restTimerController.onRestStarted(
+                    sessionId = sessionId,
+                    workoutName = names.first,
+                    exerciseName = names.second,
+                    restTimer = timer,
+                )
+            } else {
+                restTimerController.onRestCleared(sessionId)
+            }
+        }
     }
 
     override suspend fun addSet(sessionExerciseId: Long) = coordinator.write { database.withTransaction {
@@ -306,42 +327,54 @@ class SessionRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun removeExerciseFromDraft(sessionId: Long, exerciseId: Long): Boolean = coordinator.write {
-        database.withTransaction {
-            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
-            val matching = sessionDao.getSessionExercisesWithSets(sessionId)
-                .filter { it.exercise.exerciseId == exerciseId }
-            if (matching.isEmpty()) return@withTransaction false
-            var deleted = 0
-            matching.forEach { item ->
-                deleted += sessionDao.deleteSessionExerciseInDraft(sessionId, item.exercise.id)
+    override suspend fun removeExerciseFromDraft(sessionId: Long, exerciseId: Long): Boolean {
+        var clearedRest = false
+        val removed = coordinator.write {
+            database.withTransaction {
+                if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
+                val matching = sessionDao.getSessionExercisesWithSets(sessionId)
+                    .filter { it.exercise.exerciseId == exerciseId }
+                if (matching.isEmpty()) return@withTransaction false
+                var deleted = 0
+                matching.forEach { item ->
+                    deleted += sessionDao.deleteSessionExerciseInDraft(sessionId, item.exercise.id)
+                }
+                if (deleted > 0) {
+                    clearedRest = normalizeDraftAfterExerciseRemoval(sessionId)
+                }
+                deleted > 0
             }
-            if (deleted > 0) {
-                normalizeDraftAfterExerciseRemoval(sessionId)
-            }
-            deleted > 0
         }
+        if (clearedRest) restTimerController.onRestCleared(sessionId)
+        return removed
     }
 
-    override suspend fun removeSessionExercise(sessionId: Long, sessionExerciseId: Long): Boolean = coordinator.write {
-        database.withTransaction {
-            if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
-            val deleted = sessionDao.deleteSessionExerciseInDraft(sessionId, sessionExerciseId) > 0
-            if (deleted) {
-                normalizeDraftAfterExerciseRemoval(sessionId)
+    override suspend fun removeSessionExercise(sessionId: Long, sessionExerciseId: Long): Boolean {
+        var clearedRest = false
+        val removed = coordinator.write {
+            database.withTransaction {
+                if (sessionDao.countDraft(sessionId) == 0) return@withTransaction false
+                val deleted = sessionDao.deleteSessionExerciseInDraft(sessionId, sessionExerciseId) > 0
+                if (deleted) {
+                    clearedRest = normalizeDraftAfterExerciseRemoval(sessionId)
+                }
+                deleted
             }
-            deleted
         }
+        if (clearedRest) restTimerController.onRestCleared(sessionId)
+        return removed
     }
 
-    private suspend fun normalizeDraftAfterExerciseRemoval(sessionId: Long) {
+    private suspend fun normalizeDraftAfterExerciseRemoval(sessionId: Long): Boolean {
         val remainingIds = sessionDao.getSessionExerciseIds(sessionId)
         remainingIds.forEachIndexed { position, id ->
             sessionDao.updateSessionExercisePosition(sessionId, id, position)
         }
         if (remainingIds.isEmpty()) {
             sessionDao.updateRest(sessionId, startedAt = null, endsAt = null)
+            return true
         }
+        return false
     }
 
     override suspend fun reorderDraftExercisesByExerciseIds(
@@ -375,7 +408,9 @@ class SessionRepositoryImpl @Inject constructor(
         return coordinator.write { sessionDao.updateDraftWorkoutName(sessionId, trimmed) > 0 }
     }
 
-    override suspend fun skipRest(sessionId: Long) = coordinator.write { sessionDao.updateRest(sessionId, startedAt = null, endsAt = null)
+    override suspend fun skipRest(sessionId: Long) {
+        coordinator.write { sessionDao.updateRest(sessionId, startedAt = null, endsAt = null) }
+        restTimerController.onRestCleared(sessionId)
     }
 
     override suspend fun finishSession(sessionId: Long): FinishSessionResult {
@@ -394,6 +429,7 @@ class SessionRepositoryImpl @Inject constructor(
             }
         }
         if (result == FinishSessionResult.Finished) {
+            restTimerController.onRestCleared(sessionId)
             runCatching { draftTimerStore.clearForSession(sessionId) }
                 .onFailure { if (it is CancellationException) throw it }
         }
@@ -403,6 +439,7 @@ class SessionRepositoryImpl @Inject constructor(
     override suspend fun discardSession(sessionId: Long): Boolean {
         val deleted = coordinator.write { sessionDao.deleteDraft(sessionId) > 0 }
         if (deleted) {
+            restTimerController.onRestCleared(sessionId)
             runCatching { draftTimerStore.clearForSession(sessionId) }
                 .onFailure { if (it is CancellationException) throw it }
         }

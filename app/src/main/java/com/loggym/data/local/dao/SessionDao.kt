@@ -60,6 +60,9 @@ interface SessionDao {
     @Query("SELECT COUNT(*) FROM sessions WHERE id = :sessionId AND status = 'DRAFT'")
     suspend fun countDraft(sessionId: Long): Int
 
+    @Query("SELECT workout_name FROM sessions WHERE id = :sessionId")
+    suspend fun getWorkoutName(sessionId: Long): String?
+
     @Query(
         """
         SELECT COUNT(*) FROM session_exercises se
