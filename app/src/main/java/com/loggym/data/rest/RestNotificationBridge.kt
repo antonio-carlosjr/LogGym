@@ -91,9 +91,7 @@ class AndroidRestNotificationBridge @Inject constructor(
     @SuppressLint("ScheduleExactAlarm")
     private fun scheduleWakeupAlarm(rest: ActiveRestTimer) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val remainingMillis =
-            (rest.endsAtMillis - clock.millis() - RestTimerCoordinator.EARLY_DISPATCH_MARGIN_MILLIS)
-                .coerceAtLeast(0L)
+        val remainingMillis = com.loggym.domain.logic.RestTimer.remainingMillis(rest.endsAtMillis, clock.millis())
         val triggerAtElapsed = SystemClock.elapsedRealtime() + remainingMillis
         val pendingIntent = alarmPendingIntent(rest.sessionId, rest.endsAtMillis)
         runCatching {

@@ -6,9 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.loggym.MainActivity
 import com.loggym.R
+import com.loggym.domain.logic.RestTimer
 import com.loggym.domain.rest.ActiveRestTimer
 
 internal object RestTimerNotifications {
@@ -23,7 +25,40 @@ internal object RestTimerNotifications {
     const val REQUEST_SKIP_REST = 4203
     const val REQUEST_ALARM_DUE = 4204
 
+    /**
+     * Compensa o arredondamento para baixo do `android.widget.Chronometer` regressivo:
+     * - API 26–33: `seconds = (mBase - now) / 1000` -> compensação exata `+999 ms`
+     * - API 34–37: `seconds = Math.round((mBase - now - 499) / 1000f)` -> compensação exata `+998 ms`
+     *
+     * Assim o `Chronometer` coincide em todos os milissegundos com [RestTimer.displayRemainingSeconds]
+     * (política de teto): 30s inicia em `00:30`, vira `00:29` em 1,000 s, nunca exibe `00:31` e
+     * mantém `00:00` caso haja pequena latência na remoção ao atingir o término real (`endsAtMillis`).
+     */
+    internal const val CHRONOMETER_CEIL_ALIGNMENT_API34_MILLIS = 998L
+    internal const val CHRONOMETER_CEIL_ALIGNMENT_LEGACY_MILLIS = 999L
+
     private const val EXPIRED_FALLBACK_TIMEOUT_MILLIS = 1_000L
+
+    internal fun chronometerCeilAlignmentMillis(sdkInt: Int = Build.VERSION.SDK_INT): Long =
+        if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            CHRONOMETER_CEIL_ALIGNMENT_API34_MILLIS
+        } else {
+            CHRONOMETER_CEIL_ALIGNMENT_LEGACY_MILLIS
+        }
+
+    internal fun chronometerWhenMillis(
+        nowMillis: Long,
+        remainingMillis: Long,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): Long = nowMillis + remainingMillis + chronometerCeilAlignmentMillis(sdkInt)
+
+    /** Simula o cálculo do `Chronometer` regressivo na API 34–37 (AOSP `Chronometer.updateText`). */
+    internal fun simulateChronometerCountdownSecondsApi34(whenMillis: Long, nowMillis: Long): Long =
+        Math.round((whenMillis - nowMillis - 499L) / 1_000f).toLong()
+
+    /** Simula o cálculo do `Chronometer` regressivo nas APIs 26–33 (`(mBase - now) / 1000`). */
+    internal fun simulateChronometerCountdownSecondsLegacy(whenMillis: Long, nowMillis: Long): Long =
+        (whenMillis - nowMillis) / 1_000L
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -76,7 +111,7 @@ internal object RestTimerNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val remainingMillis = (rest.endsAtMillis - nowMillis).coerceAtLeast(0L)
+        val remainingMillis = RestTimer.remainingMillis(rest.endsAtMillis, nowMillis)
         val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING_ID)
             .setSmallIcon(R.drawable.ic_notification_loggym)
             .setContentTitle(context.getString(R.string.rest_notification_ongoing_title))
@@ -95,10 +130,10 @@ internal object RestTimerNotifications {
             )
 
         if (remainingMillis > 0L) {
-            // Mantém o chronometer alinhado ao restante positivo e define timeout de segurança
-            // no NotificationManager para impedir contagem negativa caso o processo atrase.
+            // Alinha o chronometer à política de teto do rodapé e mantém o timeout de segurança
+            // exatamente no término real (remainingMillis).
             builder
-                .setWhen(nowMillis + remainingMillis)
+                .setWhen(chronometerWhenMillis(nowMillis, remainingMillis))
                 .setShowWhen(true)
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)

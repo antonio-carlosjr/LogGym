@@ -162,7 +162,7 @@ class RestTimerCoordinatorTest {
     }
 
     @Test
-    fun earlyDispatchWithinMarginCompletesBeforeNegativeCountdownWhileTooEarlyReschedules() = runTest {
+    fun earlyDispatchBeforeExactEndsAtReschedulesWithoutPrematureCompletion() = runTest {
         val clock = MutableClock()
         val bridge = FakeBridge()
         val sound = FakeSoundPlayer()
@@ -183,8 +183,26 @@ class RestTimerCoordinatorTest {
         assertEquals(2, bridge.started.size)
         assertNotNull(coordinator.activeRest.value)
 
-        // Acordou 200ms antes do término (margem contra chronometer negativo): conclui uma vez.
+        // Acordou 200ms antes do término: não antecipa conclusão (evita 29s em vez de 30s).
         clock.advanceMillis(1_800)
+        coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
+        advanceUntilIdle()
+        assertEquals(0, sound.playCount)
+        assertEquals(0, bridge.stopCount)
+        assertTrue(bridge.completed.isEmpty())
+        assertEquals(3, bridge.started.size)
+        assertNotNull(coordinator.activeRest.value)
+
+        // Acordou 1ms antes do término: ainda não conclui.
+        clock.advanceMillis(199)
+        coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
+        advanceUntilIdle()
+        assertEquals(0, sound.playCount)
+        assertTrue(bridge.completed.isEmpty())
+        assertNotNull(coordinator.activeRest.value)
+
+        // Exatamente em endsAt (30.000ms): conclui exatamente uma vez.
+        clock.advanceMillis(1)
         coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
         advanceUntilIdle()
         assertEquals(1, sound.playCount)
@@ -192,13 +210,49 @@ class RestTimerCoordinatorTest {
         assertEquals(1, bridge.completed.size)
         assertNull(coordinator.activeRest.value)
 
-        // Mesmo quando o relógio cruza endsAt depois, não duplica nenhum evento.
+        // Disparos duplicados após endsAt não repetem nenhum evento.
         clock.advanceMillis(500)
         coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
         advanceUntilIdle()
         assertEquals(1, sound.playCount)
         assertEquals(1, bridge.stopCount)
         assertEquals(1, bridge.completed.size)
+    }
+
+    @Test
+    fun exactDurationCompletionAcross5_10_30_60_180SecondsInBackgroundAndLockedScreen() = runTest {
+        val durations = listOf(5L, 10L, 30L, 60L, 180L)
+        for ((index, durationSeconds) in durations.withIndex()) {
+            val clock = MutableClock()
+            val bridge = FakeBridge()
+            val sound = FakeSoundPlayer()
+            val locked = index % 2 == 1
+            val visibility = FakeVisibility(foreground = locked, interactive = !locked)
+            val coordinator = createHarness(this, clock = clock, bridge = bridge, sound = sound, visibility = visibility)
+            coordinator.onSessionScreenVisibilityChanged(locked)
+            advanceUntilIdle()
+
+            val sessionId = 100L + index
+            val timer = RestTimer.start(clock.instant(), Duration.ofSeconds(durationSeconds))!!
+            coordinator.onRestStarted(sessionId, "Treino $index", "Exercício $durationSeconds", timer)
+
+            // 1ms antes do fim não conclui.
+            clock.advanceMillis(durationSeconds * 1_000L - 1L)
+            coordinator.onTimerDueSuspend(sessionId, timer.endsAt.toEpochMilli())
+            advanceUntilIdle()
+            assertEquals("duration=${durationSeconds}s early sound", 0, sound.playCount)
+            assertTrue("duration=${durationSeconds}s early notif", bridge.completed.isEmpty())
+
+            // No milissegundo exato conclui uma vez (sem antecipação nem atraso artificial).
+            clock.advanceMillis(1L)
+            coordinator.onTimerDueSuspend(sessionId, timer.endsAt.toEpochMilli())
+            coordinator.onTimerDueSuspend(sessionId, timer.endsAt.toEpochMilli())
+            advanceUntilIdle()
+            assertEquals("duration=${durationSeconds}s sound", 1, sound.playCount)
+            assertEquals("duration=${durationSeconds}s stop", 1, bridge.stopCount)
+            assertEquals("duration=${durationSeconds}s notif", 1, bridge.completed.size)
+            assertNull(coordinator.activeRest.value)
+        }
     }
 
     @Test

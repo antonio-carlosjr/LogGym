@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.ServiceCompat
+import com.loggym.domain.logic.RestTimer
 import com.loggym.domain.repository.SessionRepository
 import com.loggym.domain.rest.ActiveRestTimer
 import com.loggym.domain.rest.RestTimerController
@@ -30,11 +31,9 @@ import javax.inject.Inject
  * Serviço em primeiro plano que mantém o acompanhamento do descanso ativo enquanto o app
  * está em uso ou em segundo plano, encerrando imediatamente se o usuário remover o app dos Recentes.
  *
- * Para impedir que o `Chronometer` regressivo da notificação `4101` exiba valores negativos
- * (ex.: `-00:01`), agenda um despertar exato via `AlarmManager.setExact(..., OnAlarmListener)`
- * (que dispensa `SCHEDULE_EXACT_ALARM` em todas as versões suportadas) com margem antecipada
- * compatível com a tolerância do [RestTimerCoordinator] e remove a notificação de foreground
- * imediatamente no encerramento.
+ * Agenda um despertar exato via `AlarmManager.setExact(..., OnAlarmListener)` (que dispensa
+ * `SCHEDULE_EXACT_ALARM` em todas as versões suportadas) para o instante exato `endsAtMillis`
+ * e remove a notificação de foreground imediatamente no encerramento.
  */
 @AndroidEntryPoint
 class RestTimerService : Service() {
@@ -120,8 +119,8 @@ class RestTimerService : Service() {
         // Sempre promove para foreground ao receber startForegroundService para cumprir o contrato
         // do Android 8+; quando já venceu, a notificação nasce sem chronometer regressivo.
         promoteToForeground(rest, nowMillis)
-        val remainingMillis = rest.endsAtMillis - nowMillis
-        if (remainingMillis <= RestTimerCoordinator.EARLY_DISPATCH_MARGIN_MILLIS) {
+        val remainingMillis = RestTimer.remainingMillis(rest.endsAtMillis, nowMillis)
+        if (remainingMillis == 0L) {
             dispatchDue(rest)
         } else {
             scheduleCountdown(rest, nowMillis)
@@ -146,30 +145,26 @@ class RestTimerService : Service() {
     private fun scheduleCountdown(rest: ActiveRestTimer, nowMillis: Long) {
         cancelScheduledWakeups()
 
-        val dispatchDelayMillis =
-            (rest.endsAtMillis - nowMillis - RestTimerCoordinator.EARLY_DISPATCH_MARGIN_MILLIS)
-                .coerceAtLeast(0L)
-
-        scheduleExactWakeupListener(rest, dispatchDelayMillis)
+        val remainingMillis = RestTimer.remainingMillis(rest.endsAtMillis, nowMillis)
+        scheduleExactWakeupListener(rest, remainingMillis)
 
         countdownJob = serviceScope.launch {
             while (true) {
-                val remainingToDispatch =
-                    rest.endsAtMillis - clock.millis() - RestTimerCoordinator.EARLY_DISPATCH_MARGIN_MILLIS
-                if (remainingToDispatch <= 0L) break
-                delay(remainingToDispatch.coerceAtMost(MAX_DELAY_STEP_MILLIS))
+                val remaining = RestTimer.remainingMillis(rest.endsAtMillis, clock.millis())
+                if (remaining == 0L) break
+                delay(remaining.coerceAtMost(MAX_DELAY_STEP_MILLIS))
             }
             dispatchDue(rest)
         }
     }
 
-    private fun scheduleExactWakeupListener(rest: ActiveRestTimer, dispatchDelayMillis: Long) {
+    private fun scheduleExactWakeupListener(rest: ActiveRestTimer, delayMillis: Long) {
         val alarmManager = getSystemService(ALARM_SERVICE) as? AlarmManager ?: return
         val listener = AlarmManager.OnAlarmListener {
             dispatchDue(rest)
         }
         exactAlarmListener = listener
-        val triggerAtElapsed = SystemClock.elapsedRealtime() + dispatchDelayMillis
+        val triggerAtElapsed = SystemClock.elapsedRealtime() + delayMillis
         runCatching {
             alarmManager.setExact(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
@@ -189,6 +184,13 @@ class RestTimerService : Service() {
     private fun dispatchDue(rest: ActiveRestTimer) {
         cancelScheduledWakeups()
         serviceScope.launch {
+            // Garante que uma leve antecipação de milissegundos do AlarmManager não conclua
+            // o descanso antes do instante exato endsAtMillis.
+            while (true) {
+                val remaining = RestTimer.remainingMillis(rest.endsAtMillis, clock.millis())
+                if (remaining == 0L) break
+                delay(remaining.coerceAtMost(MAX_DELAY_STEP_MILLIS))
+            }
             controller.onTimerDueSuspend(rest.sessionId, rest.endsAtMillis)
             if (controller.activeRest.value?.key != rest.key) {
                 stopSelfSafely()

@@ -187,8 +187,9 @@ class RestTimerCoordinator(
             if (key in handledKeys) {
                 return
             }
-            if (nowMillis + DUE_TOLERANCE_MILLIS < endsAtMillis) {
-                // Acordou cedo demais (ex.: alarme inexato antecipado): reagenda sem concluir ainda.
+            if (nowMillis < endsAtMillis) {
+                // Acordou antes do instante exato de término (ex.: alarme inexato antecipado):
+                // não antecipa a conclusão e reagenda para o horário real.
                 bridge.startOrUpdateOngoing(current)
                 return
             }
@@ -242,9 +243,7 @@ class RestTimerCoordinator(
         }
     }
 
-    internal companion object {
-        const val EARLY_DISPATCH_MARGIN_MILLIS = 200L
-        const val DUE_TOLERANCE_MILLIS = 300L
-        private const val MAX_HANDLED_KEYS = 32
+    private companion object {
+        const val MAX_HANDLED_KEYS = 32
     }
 }
