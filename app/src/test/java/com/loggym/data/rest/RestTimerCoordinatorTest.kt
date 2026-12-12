@@ -27,26 +27,50 @@ class RestTimerCoordinatorTest {
         override fun withZone(zone: ZoneId): Clock = this
         override fun instant(): Instant = current
         fun advanceSeconds(seconds: Long) { current = current.plusSeconds(seconds) }
+        fun advanceMillis(millis: Long) { current = current.plusMillis(millis) }
     }
 
-    private class FakeBridge : RestNotificationBridge {
+    private class FakeBridge(
+        private val events: MutableList<String>? = null,
+    ) : RestNotificationBridge {
         val started = mutableListOf<ActiveRestTimer>()
         val completed = mutableListOf<ActiveRestTimer>()
         var stopCount = 0
         var cancelCompletedCount = 0
         var permissionGranted = true
 
-        override fun startOrUpdateOngoing(rest: ActiveRestTimer) { started.add(rest) }
-        override fun stopOngoing() { stopCount++ }
-        override fun showCompletedNotification(rest: ActiveRestTimer) { completed.add(rest) }
-        override fun cancelCompletedNotification() { cancelCompletedCount++ }
+        override fun startOrUpdateOngoing(rest: ActiveRestTimer) {
+            started.add(rest)
+            events?.add("startOngoing")
+        }
+
+        override fun stopOngoing() {
+            stopCount++
+            events?.add("stopOngoing")
+        }
+
+        override fun showCompletedNotification(rest: ActiveRestTimer) {
+            completed.add(rest)
+            events?.add("showCompleted")
+        }
+
+        override fun cancelCompletedNotification() {
+            cancelCompletedCount++
+            events?.add("cancelCompleted")
+        }
+
         override fun hasNotificationPermission(): Boolean = permissionGranted
         override fun canPromptNotificationPermission(): Boolean = !permissionGranted
     }
 
-    private class FakeSoundPlayer : RestSoundPlayer {
+    private class FakeSoundPlayer(
+        private val events: MutableList<String>? = null,
+    ) : RestSoundPlayer {
         var playCount = 0
-        override fun playRestComplete() { playCount++ }
+        override fun playRestComplete() {
+            playCount++
+            events?.add("playSound")
+        }
     }
 
     private class FakeVisibility(
@@ -74,7 +98,7 @@ class RestTimerCoordinatorTest {
     )
 
     @Test
-    fun foregroundSessionCompletionPlaysSoundOnceAndEmitsUiFeedbackWithoutDuplicateNotification() = runTest {
+    fun foregroundSessionCompletionPlaysSoundOnceAndStopsOngoingWithoutSystemNotification() = runTest {
         val clock = MutableClock()
         val bridge = FakeBridge()
         val sound = FakeSoundPlayer()
@@ -98,18 +122,15 @@ class RestTimerCoordinatorTest {
         assertEquals(1, sound.playCount)
         assertTrue(bridge.completed.isEmpty())
         assertEquals(1, bridge.stopCount)
-        val event = coordinator.pendingCompletionFeedback.value
-        assertNotNull(event)
-        assertEquals("Supino reto", event!!.exerciseName)
-        coordinator.consumeCompletionFeedback(event.key)
-        assertNull(coordinator.pendingCompletionFeedback.value)
+        assertNull(coordinator.activeRest.value)
     }
 
     @Test
-    fun backgroundCompletionPostsNotificationWithExerciseAndPlaysSoundOnce() = runTest {
+    fun backgroundCompletionPlaysSoundBeforeStoppingFgsThenPostsCompletedNotification() = runTest {
         val clock = MutableClock()
-        val bridge = FakeBridge()
-        val sound = FakeSoundPlayer()
+        val events = mutableListOf<String>()
+        val bridge = FakeBridge(events)
+        val sound = FakeSoundPlayer(events)
         val visibility = FakeVisibility(foreground = false, interactive = true)
         val coordinator = createHarness(this, clock = clock, bridge = bridge, sound = sound, visibility = visibility)
         coordinator.onSessionScreenVisibilityChanged(false)
@@ -117,16 +138,17 @@ class RestTimerCoordinatorTest {
 
         val timer = RestTimer.start(clock.instant(), Duration.ofSeconds(45))!!
         coordinator.onRestStarted(2L, "Treino B", "Agachamento livre", timer)
+        events.clear()
 
         clock.advanceSeconds(45)
         coordinator.onTimerDueSuspend(2L, timer.endsAt.toEpochMilli())
         coordinator.onTimerDueSuspend(2L, timer.endsAt.toEpochMilli())
         advanceUntilIdle()
 
+        assertEquals(listOf("playSound", "stopOngoing", "showCompleted"), events)
         assertEquals(1, sound.playCount)
         assertEquals(1, bridge.completed.size)
         assertEquals("Agachamento livre", bridge.completed.single().exerciseName)
-        assertNull(coordinator.pendingCompletionFeedback.value)
 
         // Retornar à tela de sessão limpa a notificação de conclusão e não dispara novamente.
         visibility.foreground = true
@@ -137,6 +159,100 @@ class RestTimerCoordinatorTest {
         assertEquals(1, sound.playCount)
         assertEquals(1, bridge.completed.size)
         assertTrue(bridge.cancelCompletedCount >= 2)
+    }
+
+    @Test
+    fun earlyDispatchBeforeExactEndsAtReschedulesWithoutPrematureCompletion() = runTest {
+        val clock = MutableClock()
+        val bridge = FakeBridge()
+        val sound = FakeSoundPlayer()
+        val visibility = FakeVisibility(foreground = false, interactive = true)
+        val coordinator = createHarness(this, clock = clock, bridge = bridge, sound = sound, visibility = visibility)
+        advanceUntilIdle()
+
+        val timer = RestTimer.start(clock.instant(), Duration.ofSeconds(30))!!
+        coordinator.onRestStarted(10L, "Treino A", "Supino inclinado", timer)
+        assertEquals(1, bridge.started.size)
+
+        // Acordou 2 segundos antes: não conclui e reagenda.
+        clock.advanceSeconds(28)
+        coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
+        advanceUntilIdle()
+        assertEquals(0, sound.playCount)
+        assertTrue(bridge.completed.isEmpty())
+        assertEquals(2, bridge.started.size)
+        assertNotNull(coordinator.activeRest.value)
+
+        // Acordou 200ms antes do término: não antecipa conclusão (evita 29s em vez de 30s).
+        clock.advanceMillis(1_800)
+        coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
+        advanceUntilIdle()
+        assertEquals(0, sound.playCount)
+        assertEquals(0, bridge.stopCount)
+        assertTrue(bridge.completed.isEmpty())
+        assertEquals(3, bridge.started.size)
+        assertNotNull(coordinator.activeRest.value)
+
+        // Acordou 1ms antes do término: ainda não conclui.
+        clock.advanceMillis(199)
+        coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
+        advanceUntilIdle()
+        assertEquals(0, sound.playCount)
+        assertTrue(bridge.completed.isEmpty())
+        assertNotNull(coordinator.activeRest.value)
+
+        // Exatamente em endsAt (30.000ms): conclui exatamente uma vez.
+        clock.advanceMillis(1)
+        coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
+        advanceUntilIdle()
+        assertEquals(1, sound.playCount)
+        assertEquals(1, bridge.stopCount)
+        assertEquals(1, bridge.completed.size)
+        assertNull(coordinator.activeRest.value)
+
+        // Disparos duplicados após endsAt não repetem nenhum evento.
+        clock.advanceMillis(500)
+        coordinator.onTimerDueSuspend(10L, timer.endsAt.toEpochMilli())
+        advanceUntilIdle()
+        assertEquals(1, sound.playCount)
+        assertEquals(1, bridge.stopCount)
+        assertEquals(1, bridge.completed.size)
+    }
+
+    @Test
+    fun exactDurationCompletionAcross5_10_30_60_180SecondsInBackgroundAndLockedScreen() = runTest {
+        val durations = listOf(5L, 10L, 30L, 60L, 180L)
+        for ((index, durationSeconds) in durations.withIndex()) {
+            val clock = MutableClock()
+            val bridge = FakeBridge()
+            val sound = FakeSoundPlayer()
+            val locked = index % 2 == 1
+            val visibility = FakeVisibility(foreground = locked, interactive = !locked)
+            val coordinator = createHarness(this, clock = clock, bridge = bridge, sound = sound, visibility = visibility)
+            coordinator.onSessionScreenVisibilityChanged(locked)
+            advanceUntilIdle()
+
+            val sessionId = 100L + index
+            val timer = RestTimer.start(clock.instant(), Duration.ofSeconds(durationSeconds))!!
+            coordinator.onRestStarted(sessionId, "Treino $index", "Exercício $durationSeconds", timer)
+
+            // 1ms antes do fim não conclui.
+            clock.advanceMillis(durationSeconds * 1_000L - 1L)
+            coordinator.onTimerDueSuspend(sessionId, timer.endsAt.toEpochMilli())
+            advanceUntilIdle()
+            assertEquals("duration=${durationSeconds}s early sound", 0, sound.playCount)
+            assertTrue("duration=${durationSeconds}s early notif", bridge.completed.isEmpty())
+
+            // No milissegundo exato conclui uma vez (sem antecipação nem atraso artificial).
+            clock.advanceMillis(1L)
+            coordinator.onTimerDueSuspend(sessionId, timer.endsAt.toEpochMilli())
+            coordinator.onTimerDueSuspend(sessionId, timer.endsAt.toEpochMilli())
+            advanceUntilIdle()
+            assertEquals("duration=${durationSeconds}s sound", 1, sound.playCount)
+            assertEquals("duration=${durationSeconds}s stop", 1, bridge.stopCount)
+            assertEquals("duration=${durationSeconds}s notif", 1, bridge.completed.size)
+            assertNull(coordinator.activeRest.value)
+        }
     }
 
     @Test
@@ -185,7 +301,6 @@ class RestTimerCoordinatorTest {
 
         assertEquals(0, sound.playCount)
         assertTrue(bridge.completed.isEmpty())
-        assertNull(coordinator.pendingCompletionFeedback.value)
     }
 
     @Test
@@ -208,7 +323,6 @@ class RestTimerCoordinatorTest {
 
         assertEquals(0, sound.playCount)
         assertTrue(bridge.completed.isEmpty())
-        assertNull(coordinator.pendingCompletionFeedback.value)
     }
 
     @Test
@@ -247,11 +361,11 @@ class RestTimerCoordinatorTest {
         advanceUntilIdle()
 
         assertEquals(1, sound.playCount)
-        assertNotNull(coordinator.pendingCompletionFeedback.value)
+        assertEquals(1, bridge.completed.size)
     }
 
     @Test
-    fun returningToSessionBeforeCompletionTransitionsCleanlyToForegroundFeedback() = runTest {
+    fun returningToSessionBeforeCompletionTransitionsCleanlyToForegroundWithoutNotification() = runTest {
         val clock = MutableClock()
         val bridge = FakeBridge()
         val sound = FakeSoundPlayer()
@@ -278,7 +392,7 @@ class RestTimerCoordinatorTest {
 
         assertEquals(1, sound.playCount)
         assertTrue(bridge.completed.isEmpty())
-        assertNotNull(coordinator.pendingCompletionFeedback.value)
+        assertEquals(1, bridge.stopCount)
     }
 
     @Test
@@ -286,9 +400,8 @@ class RestTimerCoordinatorTest {
         val clock = MutableClock()
         val bridge = FakeBridge()
         val sound = FakeSoundPlayer()
-        val visibility = FakeVisibility(foreground = true, interactive = true)
+        val visibility = FakeVisibility(foreground = false, interactive = true)
         val coordinator = createHarness(this, clock = clock, bridge = bridge, sound = sound, visibility = visibility)
-        coordinator.onSessionScreenVisibilityChanged(true)
         advanceUntilIdle()
 
         val first = RestTimer.start(clock.instant(), Duration.ofSeconds(30))!!
@@ -303,13 +416,14 @@ class RestTimerCoordinatorTest {
         coordinator.onTimerDueSuspend(8L, first.endsAt.toEpochMilli())
         advanceUntilIdle()
         assertEquals(0, sound.playCount)
-        assertNull(coordinator.pendingCompletionFeedback.value)
+        assertTrue(bridge.completed.isEmpty())
 
         // Chega o horário do segundo descanso: conclui normalmente uma única vez.
         clock.advanceSeconds(40)
         coordinator.onTimerDueSuspend(8L, second.endsAt.toEpochMilli())
         advanceUntilIdle()
         assertEquals(1, sound.playCount)
-        assertEquals("Crucifixo", coordinator.pendingCompletionFeedback.value?.exerciseName)
+        assertEquals(1, bridge.completed.size)
+        assertEquals("Crucifixo", bridge.completed.single().exerciseName)
     }
 }

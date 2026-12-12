@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.loggym.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.loggym.domain.logic.RestTimer
 import com.loggym.domain.logic.SetValues
 import com.loggym.domain.logic.WeightFormat
 import com.loggym.domain.model.*
@@ -123,6 +124,7 @@ class SessionViewModel @Inject constructor(
     private val timerMutex = Mutex()
     private val debounces = mutableMapOf<Long, Job>()
     private var ticker: Job? = null
+    private var screenActive = false
     private var observing: Job? = null
     private var observationFailed = false
     private var preferenceObservation: Job? = null
@@ -340,21 +342,6 @@ class SessionViewModel @Inject constructor(
     init {
         observe()
         retryPreference()
-        observeRestCompletionFeedback()
-    }
-
-    private fun observeRestCompletionFeedback() {
-        viewModelScope.launch {
-            restTimerController.pendingCompletionFeedback.collect { event ->
-                if (event != null) {
-                    val currentSessionId = state.value.session?.id
-                    if (currentSessionId == null || currentSessionId == event.sessionId) {
-                        restTimerController.consumeCompletionFeedback(event.key)
-                        state.update { it.copy(message = R.string.rest_completed_feedback) }
-                    }
-                }
-            }
-        }
     }
 
     fun notificationPermissionPromptHandled() {
@@ -369,6 +356,7 @@ class SessionViewModel @Inject constructor(
                 observationFailed = true
                 state.update { it.copy(isLoading = false, error = R.string.session_open_error) }
             }.collect { session ->
+                val previousRestTimer = state.value.session?.restTimer
                 state.update { current ->
                     val entries = session?.exercises?.flatMap { it.sets }?.associate { set ->
                         set.id to (current.entries[set.id] ?: SetEntry.from(set))
@@ -376,7 +364,11 @@ class SessionViewModel @Inject constructor(
                     current.copy(isLoading = false, session = session, entries = entries)
                 }
                 syncDraftTimer(session)
-                tick()
+                if (screenActive && previousRestTimer != session?.restTimer) {
+                    restartTicker()
+                } else {
+                    tick()
+                }
             }
         }
     }
@@ -447,40 +439,61 @@ class SessionViewModel @Inject constructor(
     }
 
     fun setActive(active: Boolean) {
+        screenActive = active
         restTimerController.onSessionScreenVisibilityChanged(active)
         ticker?.cancel()
-        if (active) ticker = viewModelScope.launch(persistenceContext) {
-            while (isActive) { tick(); delay(1_000) }
+        if (active) {
+            restartTicker()
         } else {
             // Segundo plano (ON_STOP), bloqueio de tela ou troca de app não pausa o cronômetro:
             // apenas suspende o ticker visual e persiste alterações pendentes.
+            ticker = null
             cancelDebounces()
             viewModelScope.launch(persistenceContext) { mutex.withLock { flush() } }
         }
     }
 
-    private fun tick() {
-        val now = clock.instant()
+    private fun restartTicker() {
+        ticker?.cancel()
+        val initialDelay = tick()
+        ticker = viewModelScope.launch(persistenceContext) {
+            var nextDelay = initialDelay
+            while (isActive) {
+                delay(nextDelay)
+                nextDelay = tick()
+            }
+        }
+    }
+
+    private fun tick(): Long {
+        val nowMillis = clock.millis()
         val session = state.value.session
         var promptNotifications = false
         if (session != null) {
             restTimerController.onRestObserved(session.id, session.workoutName, session.restTimer)
-            val hasActiveRest = session.restTimer?.remaining(now)?.isZero == false
+            val hasActiveRest = session.restTimer?.let {
+                RestTimer.remainingMillis(it.endsAt.toEpochMilli(), nowMillis) > 0L
+            } == true
             if (hasActiveRest && restTimerController.shouldRequestNotificationPermission()) {
                 restTimerController.onNotificationPermissionRequested()
                 promptNotifications = true
             }
         }
         // Derivado do instante persistido: recomposição/retomada não reexibe aviso antigo.
-        val timer = session?.restTimer?.takeIf { now.isBefore(it.endsAt.plusSeconds(5)) }
-        val remaining = timer?.remaining(now)
-        val seconds = remaining?.let { it.seconds + if (it.nano > 0) 1 else 0 }
-        val elapsed = session?.let { activeSession ->
-            val record = timerRecord?.takeIf {
+        val restTimer = session?.restTimer
+        val endsAtMillis = restTimer?.endsAt?.toEpochMilli()
+        val visibleTimerEndsAt = endsAtMillis?.takeIf {
+            nowMillis < it + RestTimer.FINISHED_BANNER_DURATION_MILLIS
+        }
+        val seconds = visibleTimerEndsAt?.let {
+            RestTimer.displayRemainingSeconds(endsAtMillis = it, nowMillis = nowMillis)
+        }
+        val activeTimerRecord = session?.let { activeSession ->
+            timerRecord?.takeIf {
                 it.matches(activeSession.id, activeSession.startedAt.toEpochMilli())
             }
-            record?.elapsedSeconds(now.toEpochMilli()) ?: 0L
-        } ?: 0L
+        }
+        val elapsed = activeTimerRecord?.elapsedSeconds(nowMillis) ?: 0L
         state.update {
             it.copy(
                 remainingSeconds = seconds,
@@ -488,6 +501,33 @@ class SessionViewModel @Inject constructor(
                 requestNotificationPermission = it.requestNotificationPermission || promptNotifications,
             )
         }
+        return computeNextTickDelayMillis(
+            restEndsAtMillis = visibleTimerEndsAt,
+            activeTimerRecord = activeTimerRecord,
+            nowMillis = nowMillis,
+        )
+    }
+
+    private fun computeNextTickDelayMillis(
+        restEndsAtMillis: Long?,
+        activeTimerRecord: DraftTimerRecord?,
+        nowMillis: Long,
+    ): Long {
+        val restDelay = restEndsAtMillis?.let {
+            RestTimer.nextDisplayTickDelayMillis(
+                endsAtMillis = it,
+                nowMillis = nowMillis,
+                finishedBannerMillis = RestTimer.FINISHED_BANNER_DURATION_MILLIS,
+            )
+        }
+        val elapsedDelay = activeTimerRecord
+            ?.takeIf { it.activeSinceMillis != null }
+            ?.let { record ->
+                val mod = record.elapsedMillis(nowMillis) % DEFAULT_TICK_DELAY_MILLIS
+                DEFAULT_TICK_DELAY_MILLIS - mod
+            }
+        val candidate = listOfNotNull(restDelay, elapsedDelay).minOrNull() ?: DEFAULT_TICK_DELAY_MILLIS
+        return candidate.coerceIn(MIN_TICK_DELAY_MILLIS, DEFAULT_TICK_DELAY_MILLIS)
     }
 
     fun edit(setId: Long, transform: (SetEntry) -> SetEntry) {
@@ -633,8 +673,10 @@ class SessionViewModel @Inject constructor(
 
     fun skipRest() = operation {
         val session = state.value.session ?: return@operation
-        val hadActiveRest = session.restTimer?.remaining(clock.instant())?.isZero == false ||
-            (state.value.remainingSeconds ?: 0L) > 0L
+        val nowMillis = clock.millis()
+        val hadActiveRest = session.restTimer?.let {
+            RestTimer.remainingMillis(it.endsAt.toEpochMilli(), nowMillis) > 0L
+        } == true || (state.value.remainingSeconds ?: 0L) > 0L
         repository.skipRest(session.id)
         state.update {
             it.copy(
@@ -782,6 +824,8 @@ class SessionViewModel @Inject constructor(
     }
 
     companion object {
+        private const val MIN_TICK_DELAY_MILLIS = 16L
+        private const val DEFAULT_TICK_DELAY_MILLIS = 1_000L
         private const val KEY_PICKER_OPEN = "sessionPickerOpen"
         private const val KEY_PICKER_QUERY = "sessionPickerQuery"
         private const val KEY_PICKER_SUSPENDED = "sessionPickerSuspended"

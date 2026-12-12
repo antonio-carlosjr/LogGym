@@ -339,7 +339,6 @@
     <string name="plan_apply_to_draft_rename">A divisão foi renomeada para %1$s. Deseja atualizar o nome também no treino atual?</string>
     <string name="rest_sound_label">Som ao concluir descanso</string>
     <string name="rest_sound_help">Reproduz um aviso sonoro curto quando o temporizador de descanso termina.</string>
-    <string name="rest_completed_feedback">Descanso concluído.</string>
     <string name="rest_skipped_feedback">Descanso pulado.</string>
     <string name="session_finished_feedback">Treino concluído.</string>
     <string name="session_discarded_feedback">Treino descartado.</string>

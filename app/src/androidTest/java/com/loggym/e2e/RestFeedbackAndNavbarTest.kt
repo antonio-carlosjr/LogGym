@@ -204,13 +204,54 @@ class RestFeedbackAndNavbarTest {
             startedAtMillis = now,
             endsAtMillis = now + 60_000L,
         )
-        val ongoing = RestTimerNotifications.buildOngoingNotification(context, rest)
+        val ongoing = RestTimerNotifications.buildOngoingNotification(context, rest, nowMillis = now)
         assertTrue((ongoing.flags and Notification.FLAG_ONGOING_EVENT) != 0)
         assertTrue(ongoing.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
         assertTrue(ongoing.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+        assertEquals(
+            now + 60_000L + RestTimerNotifications.chronometerCeilAlignmentMillis(),
+            ongoing.`when`,
+        )
+        assertEquals(60_000L, ongoing.timeoutAfter)
         assertEquals("Supino reto · Push", ongoing.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
         assertEquals(1, ongoing.actions?.size)
         assertEquals("Pular", ongoing.actions?.first()?.title?.toString())
+
+        // Valida com o widget real android.widget.Chronometer da plataforma que o texto exibido
+        // na notificação coincide com o rodapé (30s -> 00:30 e 60s -> 01:00, nunca 00:29 ou 00:31).
+        compose.runOnIdle {
+            for (durationSeconds in listOf(30L, 60L)) {
+                val wallNow = System.currentTimeMillis()
+                val elapsedNow = android.os.SystemClock.elapsedRealtime()
+                val sampleRest = rest.copy(
+                    startedAtMillis = wallNow,
+                    endsAtMillis = wallNow + durationSeconds * 1_000L,
+                )
+                val built = RestTimerNotifications.buildOngoingNotification(context, sampleRest, nowMillis = wallNow)
+                val chronometer = android.widget.Chronometer(context).apply {
+                    isCountDown = true
+                    // Fórmula usada internamente por android.app.Notification.makeNotificationHeader/StandardTemplate.
+                    base = built.`when` + (elapsedNow - wallNow)
+                }
+                val expectedSeconds = com.loggym.domain.logic.RestTimer.displayRemainingSeconds(
+                    endsAtMillis = sampleRest.endsAtMillis,
+                    nowMillis = wallNow,
+                )
+                assertEquals(
+                    android.text.format.DateUtils.formatElapsedTime(expectedSeconds),
+                    chronometer.text.toString(),
+                )
+            }
+        }
+
+        // Descanso já vencido nunca ativa chronometer regressivo (evita exibir -00:01).
+        val expiredOngoing = RestTimerNotifications.buildOngoingNotification(
+            context = context,
+            rest = rest.copy(endsAtMillis = now - 5_000L),
+            nowMillis = now,
+        )
+        assertTrue(!expiredOngoing.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertTrue(expiredOngoing.timeoutAfter > 0L)
 
         val finished = RestTimerNotifications.buildFinishedNotification(context, rest)
         assertEquals("Descanso concluído", finished.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
@@ -219,5 +260,12 @@ class RestFeedbackAndNavbarTest {
             finished.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
         )
         assertNotNull(finished.contentIntent)
+
+        // Atributos de áudio de mídia e pedido de foco temporário com ducking.
+        val audioAttributes = com.loggym.data.rest.AndroidRestSoundPlayer.createRestAudioAttributes()
+        assertEquals(android.media.AudioAttributes.USAGE_MEDIA, audioAttributes.usage)
+        assertEquals(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION, audioAttributes.contentType)
+        val focusRequest = com.loggym.data.rest.AndroidRestSoundPlayer.createRestAudioFocusRequest(audioAttributes) {}
+        assertEquals(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, focusRequest.focusGain)
     }
 }

@@ -3,7 +3,6 @@ package com.loggym.data.rest
 import com.loggym.domain.logic.RestTimer
 import com.loggym.domain.repository.UserPreferencesRepository
 import com.loggym.domain.rest.ActiveRestTimer
-import com.loggym.domain.rest.RestCompletionEvent
 import com.loggym.domain.rest.RestSoundPlayer
 import com.loggym.domain.rest.RestTimerController
 import com.loggym.domain.rest.RestTimerKey
@@ -25,9 +24,10 @@ import javax.inject.Singleton
  *
  * Cada descanso é identificado de forma única por [RestTimerKey] (`sessionId`, `endsAtMillis`).
  * Independentemente de quantos gatilhos disparem (serviço em primeiro plano, alarme em tela
- * bloqueada ou tick da tela de sessão), a conclusão executa no máximo uma vez: para o serviço,
- * reproduz o som (se habilitado nas configurações) e decide entre feedback na tela de sessão
- * ou notificação de conclusão.
+ * bloqueada ou tick da tela de sessão), a conclusão executa no máximo uma vez: reproduz o som
+ * (se habilitado, enquanto o serviço em primeiro plano ainda está ativo para cumprir o foco de
+ * áudio do Android 15+), encerra imediatamente a notificação em andamento e posta a notificação
+ * de conclusão quando o usuário não está vendo ativamente a sessão.
  */
 @Singleton
 class RestTimerCoordinator(
@@ -58,9 +58,6 @@ class RestTimerCoordinator(
     private val lock = Any()
     private val _activeRest = MutableStateFlow<ActiveRestTimer?>(null)
     override val activeRest: StateFlow<ActiveRestTimer?> = _activeRest.asStateFlow()
-
-    private val _pendingCompletionFeedback = MutableStateFlow<RestCompletionEvent?>(null)
-    override val pendingCompletionFeedback: StateFlow<RestCompletionEvent?> = _pendingCompletionFeedback.asStateFlow()
 
     private val handledKeys = LinkedHashSet<RestTimerKey>()
     private val notificationPermissionPrompted = AtomicBoolean(false)
@@ -99,7 +96,6 @@ class RestTimerCoordinator(
         synchronized(lock) {
             handledKeys.remove(active.key)
             _activeRest.value = active
-            _pendingCompletionFeedback.value = null
         }
         bridge.cancelCompletedNotification()
         bridge.startOrUpdateOngoing(active)
@@ -155,10 +151,6 @@ class RestTimerCoordinator(
             if (matches) {
                 current?.let { rememberHandledLocked(it.key) }
                 _activeRest.value = null
-                val pending = _pendingCompletionFeedback.value
-                if (pending != null && (sessionId == null || pending.sessionId == sessionId)) {
-                    _pendingCompletionFeedback.value = null
-                }
                 true
             } else {
                 false
@@ -195,8 +187,9 @@ class RestTimerCoordinator(
             if (key in handledKeys) {
                 return
             }
-            if (nowMillis + DUE_TOLERANCE_MILLIS < endsAtMillis) {
-                // Acordou cedo demais (ex.: alarme inexato antecipado): reagenda sem concluir ainda.
+            if (nowMillis < endsAtMillis) {
+                // Acordou antes do instante exato de término (ex.: alarme inexato antecipado):
+                // não antecipa a conclusão e reagenda para o horário real.
                 bridge.startOrUpdateOngoing(current)
                 return
             }
@@ -205,24 +198,20 @@ class RestTimerCoordinator(
             current
         }
 
-        bridge.stopOngoing()
-
+        // Solicita foco de áudio e inicia o som enquanto o serviço em primeiro plano ainda está
+        // ativo (requisito de audio focus em segundo plano no Android 15+ / targetSdk 35+).
         val soundEnabled = cachedSoundEnabled
             ?: runCatching { preferences.settings.first().restSoundEnabled }.getOrDefault(true)
         if (soundEnabled) {
             soundPlayer.playRestComplete()
         }
 
+        bridge.stopOngoing()
+
         val userActivelyViewingSession =
             visibility.isAppInForeground() && visibility.isScreenInteractive() && sessionScreenVisible
 
-        if (userActivelyViewingSession) {
-            _pendingCompletionFeedback.value = RestCompletionEvent(
-                sessionId = completed.sessionId,
-                endsAtMillis = completed.endsAtMillis,
-                exerciseName = completed.exerciseName,
-            )
-        } else {
+        if (!userActivelyViewingSession) {
             bridge.showCompletedNotification(completed)
         }
     }
@@ -231,18 +220,9 @@ class RestTimerCoordinator(
         synchronized(lock) {
             _activeRest.value?.let { rememberHandledLocked(it.key) }
             _activeRest.value = null
-            _pendingCompletionFeedback.value = null
         }
         bridge.stopOngoing()
         bridge.cancelCompletedNotification()
-    }
-
-    override fun consumeCompletionFeedback(key: RestTimerKey) {
-        synchronized(lock) {
-            if (_pendingCompletionFeedback.value?.key == key) {
-                _pendingCompletionFeedback.value = null
-            }
-        }
     }
 
     override fun shouldRequestNotificationPermission(): Boolean =
@@ -264,7 +244,6 @@ class RestTimerCoordinator(
     }
 
     private companion object {
-        const val DUE_TOLERANCE_MILLIS = 250L
         const val MAX_HANDLED_KEYS = 32
     }
 }
