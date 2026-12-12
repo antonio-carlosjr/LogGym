@@ -1,11 +1,16 @@
 package com.loggym.data.rest
 
+import android.app.AlarmManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.ServiceCompat
 import com.loggym.domain.repository.SessionRepository
 import com.loggym.domain.rest.ActiveRestTimer
@@ -24,6 +29,12 @@ import javax.inject.Inject
 /**
  * Serviço em primeiro plano que mantém o acompanhamento do descanso ativo enquanto o app
  * está em uso ou em segundo plano, encerrando imediatamente se o usuário remover o app dos Recentes.
+ *
+ * Para impedir que o `Chronometer` regressivo da notificação `4101` exiba valores negativos
+ * (ex.: `-00:01`), agenda um despertar exato via `AlarmManager.setExact(..., OnAlarmListener)`
+ * (que dispensa `SCHEDULE_EXACT_ALARM` em todas as versões suportadas) com margem antecipada
+ * compatível com a tolerância do [RestTimerCoordinator] e remove a notificação de foreground
+ * imediatamente no encerramento.
  */
 @AndroidEntryPoint
 class RestTimerService : Service() {
@@ -32,16 +43,24 @@ class RestTimerService : Service() {
     @Inject lateinit var sessionRepository: SessionRepository
     @Inject lateinit var clock: Clock
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var countdownJob: Job? = null
+    private var exactAlarmListener: AlarmManager.OnAlarmListener? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        activeInstance = this
         when (intent?.action) {
             ACTION_SKIP -> {
                 val sessionId = intent.getLongExtra(EXTRA_SESSION_ID, -1L)
-                countdownJob?.cancel()
+                cancelScheduledWakeups()
                 serviceScope.launch {
                     if (sessionId > 0L) {
                         runCatching { sessionRepository.skipRest(sessionId) }
@@ -54,50 +73,63 @@ class RestTimerService : Service() {
             }
 
             ACTION_STOP -> {
-                countdownJob?.cancel()
+                cancelScheduledWakeups()
                 stopSelfSafely()
                 return START_NOT_STICKY
             }
 
             ACTION_START_OR_UPDATE -> {
                 val rest = intent.toActiveRestTimer() ?: controller.activeRest.value
-                if (rest == null || rest.endsAtMillis <= clock.millis()) {
-                    stopSelfSafely()
-                    return START_NOT_STICKY
-                }
-                promoteToForeground(rest)
-                scheduleCountdown(rest)
+                handleStartOrUpdate(rest)
                 return START_NOT_STICKY
             }
 
             else -> {
-                val rest = controller.activeRest.value
-                if (rest == null || rest.endsAtMillis <= clock.millis()) {
-                    stopSelfSafely()
-                } else {
-                    promoteToForeground(rest)
-                    scheduleCountdown(rest)
-                }
+                handleStartOrUpdate(controller.activeRest.value)
                 return START_NOT_STICKY
             }
         }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        countdownJob?.cancel()
+        cancelScheduledWakeups()
         controller.onTaskRemoved()
         stopSelfSafely()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-        countdownJob?.cancel()
+        cancelScheduledWakeups()
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        runCatching {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
 
-    private fun promoteToForeground(rest: ActiveRestTimer) {
-        val notification = RestTimerNotifications.buildOngoingNotification(this, rest)
+    private fun handleStartOrUpdate(rest: ActiveRestTimer?) {
+        if (rest == null) {
+            cancelScheduledWakeups()
+            stopSelfSafely()
+            return
+        }
+        val nowMillis = clock.millis()
+        // Sempre promove para foreground ao receber startForegroundService para cumprir o contrato
+        // do Android 8+; quando já venceu, a notificação nasce sem chronometer regressivo.
+        promoteToForeground(rest, nowMillis)
+        val remainingMillis = rest.endsAtMillis - nowMillis
+        if (remainingMillis <= RestTimerCoordinator.EARLY_DISPATCH_MARGIN_MILLIS) {
+            dispatchDue(rest)
+        } else {
+            scheduleCountdown(rest, nowMillis)
+        }
+    }
+
+    private fun promoteToForeground(rest: ActiveRestTimer, nowMillis: Long) {
+        val notification = RestTimerNotifications.buildOngoingNotification(this, rest, nowMillis)
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else {
@@ -111,14 +143,52 @@ class RestTimerService : Service() {
         )
     }
 
-    private fun scheduleCountdown(rest: ActiveRestTimer) {
-        countdownJob?.cancel()
+    private fun scheduleCountdown(rest: ActiveRestTimer, nowMillis: Long) {
+        cancelScheduledWakeups()
+
+        val dispatchDelayMillis =
+            (rest.endsAtMillis - nowMillis - RestTimerCoordinator.EARLY_DISPATCH_MARGIN_MILLIS)
+                .coerceAtLeast(0L)
+
+        scheduleExactWakeupListener(rest, dispatchDelayMillis)
+
         countdownJob = serviceScope.launch {
             while (true) {
-                val remaining = rest.endsAtMillis - clock.millis()
-                if (remaining <= 0L) break
-                delay(remaining.coerceAtMost(MAX_DELAY_STEP_MILLIS))
+                val remainingToDispatch =
+                    rest.endsAtMillis - clock.millis() - RestTimerCoordinator.EARLY_DISPATCH_MARGIN_MILLIS
+                if (remainingToDispatch <= 0L) break
+                delay(remainingToDispatch.coerceAtMost(MAX_DELAY_STEP_MILLIS))
             }
+            dispatchDue(rest)
+        }
+    }
+
+    private fun scheduleExactWakeupListener(rest: ActiveRestTimer, dispatchDelayMillis: Long) {
+        val alarmManager = getSystemService(ALARM_SERVICE) as? AlarmManager ?: return
+        val listener = AlarmManager.OnAlarmListener {
+            dispatchDue(rest)
+        }
+        exactAlarmListener = listener
+        val triggerAtElapsed = SystemClock.elapsedRealtime() + dispatchDelayMillis
+        runCatching {
+            alarmManager.setExact(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                triggerAtElapsed,
+                EXACT_ALARM_TAG,
+                listener,
+                mainHandler,
+            )
+        }.onFailure { error ->
+            Log.w(TAG, "Falha ao agendar despertar exato no serviço de descanso", error)
+            if (exactAlarmListener === listener) {
+                exactAlarmListener = null
+            }
+        }
+    }
+
+    private fun dispatchDue(rest: ActiveRestTimer) {
+        cancelScheduledWakeups()
+        serviceScope.launch {
             controller.onTimerDueSuspend(rest.sessionId, rest.endsAtMillis)
             if (controller.activeRest.value?.key != rest.key) {
                 stopSelfSafely()
@@ -126,9 +196,27 @@ class RestTimerService : Service() {
         }
     }
 
+    private fun cancelScheduledWakeups() {
+        countdownJob?.cancel()
+        countdownJob = null
+        val listener = exactAlarmListener ?: return
+        exactAlarmListener = null
+        val alarmManager = getSystemService(ALARM_SERVICE) as? AlarmManager ?: return
+        runCatching { alarmManager.cancel(listener) }
+    }
+
     private fun stopSelfSafely() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        runCatching {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
         stopSelf()
+    }
+
+    private fun stopIfNoActiveRest() {
+        if (controller.activeRest.value == null) {
+            cancelScheduledWakeups()
+            stopSelfSafely()
+        }
     }
 
     private fun Intent.toActiveRestTimer(): ActiveRestTimer? {
@@ -147,6 +235,9 @@ class RestTimerService : Service() {
     }
 
     companion object {
+        private const val TAG = "RestTimerService"
+        private const val EXACT_ALARM_TAG = "loggym_rest_timer_due"
+
         private const val ACTION_START_OR_UPDATE = "com.loggym.action.REST_START_OR_UPDATE"
         private const val ACTION_SKIP = "com.loggym.action.REST_SKIP"
         private const val ACTION_STOP = "com.loggym.action.REST_STOP"
@@ -157,7 +248,26 @@ class RestTimerService : Service() {
         private const val EXTRA_STARTED_AT = "started_at"
         private const val EXTRA_ENDS_AT = "ends_at"
 
-        private const val MAX_DELAY_STEP_MILLIS = 15_000L
+        private const val MAX_DELAY_STEP_MILLIS = 5_000L
+
+        @Volatile
+        private var activeInstance: RestTimerService? = null
+
+        /**
+         * Remove imediatamente a notificação de primeiro plano (4101) quando o descanso termina
+         * ou é cancelado por qualquer gatilho (serviço, alarme ou UI), sem aguardar o ciclo
+         * assíncrono completo de `context.stopService(...)`.
+         */
+        fun stopForegroundImmediately() {
+            val service = activeInstance ?: return
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                service.stopIfNoActiveRest()
+            } else {
+                service.mainHandler.postAtFrontOfQueue {
+                    service.stopIfNoActiveRest()
+                }
+            }
+        }
 
         fun startOrUpdateIntent(context: Context, rest: ActiveRestTimer): Intent =
             Intent(context, RestTimerService::class.java).apply {

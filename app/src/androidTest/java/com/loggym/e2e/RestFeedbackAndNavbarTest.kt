@@ -204,13 +204,23 @@ class RestFeedbackAndNavbarTest {
             startedAtMillis = now,
             endsAtMillis = now + 60_000L,
         )
-        val ongoing = RestTimerNotifications.buildOngoingNotification(context, rest)
+        val ongoing = RestTimerNotifications.buildOngoingNotification(context, rest, nowMillis = now)
         assertTrue((ongoing.flags and Notification.FLAG_ONGOING_EVENT) != 0)
         assertTrue(ongoing.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
         assertTrue(ongoing.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+        assertEquals(60_000L, ongoing.timeoutAfter)
         assertEquals("Supino reto · Push", ongoing.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
         assertEquals(1, ongoing.actions?.size)
         assertEquals("Pular", ongoing.actions?.first()?.title?.toString())
+
+        // Descanso já vencido nunca ativa chronometer regressivo (evita exibir -00:01).
+        val expiredOngoing = RestTimerNotifications.buildOngoingNotification(
+            context = context,
+            rest = rest.copy(endsAtMillis = now - 5_000L),
+            nowMillis = now,
+        )
+        assertTrue(!expiredOngoing.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertTrue(expiredOngoing.timeoutAfter > 0L)
 
         val finished = RestTimerNotifications.buildFinishedNotification(context, rest)
         assertEquals("Descanso concluído", finished.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
@@ -219,5 +229,12 @@ class RestFeedbackAndNavbarTest {
             finished.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
         )
         assertNotNull(finished.contentIntent)
+
+        // Atributos de áudio de mídia e pedido de foco temporário com ducking.
+        val audioAttributes = com.loggym.data.rest.AndroidRestSoundPlayer.createRestAudioAttributes()
+        assertEquals(android.media.AudioAttributes.USAGE_MEDIA, audioAttributes.usage)
+        assertEquals(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION, audioAttributes.contentType)
+        val focusRequest = com.loggym.data.rest.AndroidRestSoundPlayer.createRestAudioFocusRequest(audioAttributes) {}
+        assertEquals(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, focusRequest.focusGain)
     }
 }

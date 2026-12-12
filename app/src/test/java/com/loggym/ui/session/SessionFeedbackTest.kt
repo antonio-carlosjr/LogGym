@@ -199,7 +199,7 @@ class SessionFeedbackTest {
     }
 
     @Test
-    fun naturalRestCompletionEmitsFeedbackAndSoundOnce() = runTest(dispatcher) {
+    fun naturalRestCompletionShowsFooterStateAndPlaysSoundOnceWithoutRedundantSnackbar() = runTest(dispatcher) {
         val clock = MutableClock()
         val repo = FakeSessionRepo(clock)
         val sound = RecordingSound()
@@ -234,19 +234,26 @@ class SessionFeedbackTest {
 
         clock.advanceSeconds(30)
         coordinator.onTimerDueSuspend(1L, endsAt)
+        testScheduler.advanceTimeBy(1_000)
         runCurrent()
 
-        assertEquals(R.string.rest_completed_feedback, vm.uiState.value.message)
+        // O rodapé (RestCard) exibe "Descanso concluído" (remainingSeconds == 0L), sem Toast/Snackbar redundante.
+        assertEquals(0L, vm.uiState.value.remainingSeconds)
+        assertNull(vm.uiState.value.message)
         assertEquals(1, sound.count)
 
-        vm.messageShown()
-        assertNull(vm.uiState.value.message)
-
-        // Novo disparo duplicado não reexibe mensagem nem repete som.
+        // Novo disparo duplicado não repete som nem gera Snackbar.
         coordinator.onTimerDueSuspend(1L, endsAt)
         runCurrent()
         assertNull(vm.uiState.value.message)
         assertEquals(1, sound.count)
+
+        // Após os 5 segundos do aviso no rodapé, o banner desaparece automaticamente.
+        clock.advanceSeconds(5)
+        testScheduler.advanceTimeBy(1_000)
+        runCurrent()
+        assertNull(vm.uiState.value.remainingSeconds)
+        assertNull(vm.uiState.value.message)
 
         vm.setActive(false)
         runCurrent()

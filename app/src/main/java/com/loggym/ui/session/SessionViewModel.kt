@@ -340,21 +340,6 @@ class SessionViewModel @Inject constructor(
     init {
         observe()
         retryPreference()
-        observeRestCompletionFeedback()
-    }
-
-    private fun observeRestCompletionFeedback() {
-        viewModelScope.launch {
-            restTimerController.pendingCompletionFeedback.collect { event ->
-                if (event != null) {
-                    val currentSessionId = state.value.session?.id
-                    if (currentSessionId == null || currentSessionId == event.sessionId) {
-                        restTimerController.consumeCompletionFeedback(event.key)
-                        state.update { it.copy(message = R.string.rest_completed_feedback) }
-                    }
-                }
-            }
-        }
     }
 
     fun notificationPermissionPromptHandled() {

@@ -23,6 +23,8 @@ internal object RestTimerNotifications {
     const val REQUEST_SKIP_REST = 4203
     const val REQUEST_ALARM_DUE = 4204
 
+    private const val EXPIRED_FALLBACK_TIMEOUT_MILLIS = 1_000L
+
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
@@ -38,7 +40,7 @@ internal object RestTimerNotifications {
         }
 
         // Canal silencioso: o aviso sonoro é controlado centralmente pelo RestSoundPlayer
-        // para respeitar imediatamente a preferência do usuário sem duplicação.
+        // em fluxo de mídia para respeitar a preferência do usuário sem duplicação.
         val finishedChannel = NotificationChannel(
             CHANNEL_FINISHED_ID,
             context.getString(R.string.rest_channel_finished_name),
@@ -54,7 +56,11 @@ internal object RestTimerNotifications {
         manager.createNotificationChannel(finishedChannel)
     }
 
-    fun buildOngoingNotification(context: Context, rest: ActiveRestTimer): Notification {
+    fun buildOngoingNotification(
+        context: Context,
+        rest: ActiveRestTimer,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Notification {
         ensureChannels(context)
         val contentText = if (!rest.exerciseName.isNullOrBlank()) {
             context.getString(R.string.rest_notification_ongoing_exercise, rest.exerciseName, rest.workoutName)
@@ -70,7 +76,8 @@ internal object RestTimerNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return NotificationCompat.Builder(context, CHANNEL_ONGOING_ID)
+        val remainingMillis = (rest.endsAtMillis - nowMillis).coerceAtLeast(0L)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING_ID)
             .setSmallIcon(R.drawable.ic_notification_loggym)
             .setContentTitle(context.getString(R.string.rest_notification_ongoing_title))
             .setContentText(contentText)
@@ -79,10 +86,6 @@ internal object RestTimerNotifications {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setWhen(rest.endsAtMillis)
-            .setShowWhen(true)
-            .setUsesChronometer(true)
-            .setChronometerCountDown(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openSessionPendingIntent(context, REQUEST_OPEN_SESSION_ONGOING))
             .addAction(
@@ -90,7 +93,25 @@ internal object RestTimerNotifications {
                 context.getString(R.string.rest_notification_ongoing_skip),
                 skipPendingIntent,
             )
-            .build()
+
+        if (remainingMillis > 0L) {
+            // Mantém o chronometer alinhado ao restante positivo e define timeout de segurança
+            // no NotificationManager para impedir contagem negativa caso o processo atrase.
+            builder
+                .setWhen(nowMillis + remainingMillis)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+                .setTimeoutAfter(remainingMillis)
+        } else {
+            // Nunca inicia um chronometer regressivo com instante vencido (evita exibir -00:01).
+            builder
+                .setShowWhen(false)
+                .setUsesChronometer(false)
+                .setTimeoutAfter(EXPIRED_FALLBACK_TIMEOUT_MILLIS)
+        }
+
+        return builder.build()
     }
 
     fun buildFinishedNotification(context: Context, rest: ActiveRestTimer): Notification {

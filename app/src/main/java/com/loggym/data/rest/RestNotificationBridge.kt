@@ -46,6 +46,7 @@ class AndroidRestNotificationBridge @Inject constructor(
 
     override fun stopOngoing() {
         cancelWakeupAlarm()
+        RestTimerService.stopForegroundImmediately()
         runCatching {
             context.stopService(RestTimerService.stopIntent(context))
         }.onFailure { error ->
@@ -87,17 +88,28 @@ class AndroidRestNotificationBridge @Inject constructor(
     override fun canPromptNotificationPermission(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()
 
+    @SuppressLint("ScheduleExactAlarm")
     private fun scheduleWakeupAlarm(rest: ActiveRestTimer) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val remainingMillis = (rest.endsAtMillis - clock.millis()).coerceAtLeast(0L)
+        val remainingMillis =
+            (rest.endsAtMillis - clock.millis() - RestTimerCoordinator.EARLY_DISPATCH_MARGIN_MILLIS)
+                .coerceAtLeast(0L)
         val triggerAtElapsed = SystemClock.elapsedRealtime() + remainingMillis
         val pendingIntent = alarmPendingIntent(rest.sessionId, rest.endsAtMillis)
         runCatching {
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                triggerAtElapsed,
-                pendingIntent,
-            )
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAtElapsed,
+                    pendingIntent,
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAtElapsed,
+                    pendingIntent,
+                )
+            }
         }.onFailure { error ->
             Log.w(TAG, "Falha ao agendar alarme de descanso", error)
         }
