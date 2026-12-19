@@ -63,7 +63,11 @@ interface SessionDao {
             (SELECT COUNT(*) FROM session_exercises se WHERE se.session_id = s.id) AS exerciseCount,
             (SELECT COUNT(*) FROM session_sets ss INNER JOIN session_exercises se ON se.id = ss.session_exercise_id
                 WHERE se.session_id = s.id AND ss.is_completed = 1) AS completedSets,
-            (SELECT SUM(ss.weight_kg * ss.reps) FROM session_sets ss INNER JOIN session_exercises se ON se.id = ss.session_exercise_id
+            (SELECT SUM(CASE
+                    WHEN ss.sides_split = 1 THEN ss.weight_kg * ss.reps + ss.weight_kg_right * ss.reps_right
+                    WHEN se.is_unilateral = 1 THEN ss.weight_kg * ss.reps * 2
+                    ELSE ss.weight_kg * ss.reps END)
+                FROM session_sets ss INNER JOIN session_exercises se ON se.id = ss.session_exercise_id
                 WHERE se.session_id = s.id AND ss.is_completed = 1 AND se.tracking_type = 'WEIGHT_REPS'
                 AND ss.weight_kg IS NOT NULL AND ss.reps IS NOT NULL) AS volumeKg
         FROM sessions s WHERE s.status = 'COMPLETED' ORDER BY s.started_at DESC, s.id DESC
@@ -131,7 +135,8 @@ interface SessionDao {
     suspend fun countDraftExercise(sessionExerciseId: Long): Int
 
     @Query("""
-        UPDATE session_sets SET weight_kg = NULL, reps = NULL, duration_seconds = NULL, is_completed = 0
+        UPDATE session_sets SET weight_kg = NULL, reps = NULL, duration_seconds = NULL, is_completed = 0,
+            sides_split = 0, weight_kg_right = NULL, reps_right = NULL, duration_seconds_right = NULL
         WHERE session_exercise_id = :sessionExerciseId AND session_exercise_id IN (
             SELECT se.id FROM session_exercises se INNER JOIN sessions s ON s.id = se.session_id
             WHERE s.status = 'DRAFT'

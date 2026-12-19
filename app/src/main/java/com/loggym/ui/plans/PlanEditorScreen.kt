@@ -602,7 +602,7 @@ private fun WorkoutExerciseRow(
                 ) {
                     Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     Text(
-                        "${target.summary()} · ${restLabel(target.rest.seconds)}",
+                        "${target.summary(item.exercise.isUnilateral)} · ${restLabel(target.rest.seconds)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

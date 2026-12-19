@@ -49,3 +49,6 @@ fun ExerciseTarget.summary(): String = when (this) {
     // S16: duração em m:ss ("3 × 0:45").
     is ExerciseTarget.Timed -> "$targetSets × " + "%d:%02d".format(java.util.Locale.ROOT, durationSeconds / 60, durationSeconds % 60)
 }
+
+/** S16: meta com o sufixo "/lado" para exercícios unilaterais ("3 × 10/lado", "3 × 0:30/lado"). */
+fun ExerciseTarget.summary(unilateral: Boolean): String = summary() + if (unilateral) "/lado" else ""

@@ -37,6 +37,7 @@ class ExerciseRepositoryImpl @Inject constructor(
                 isCustom = true,
                 nativeKey = null,
                 trackingType = draft.trackingType,
+                isUnilateral = draft.isUnilateral,
             ),
         )
         SaveExerciseResult.Saved(id)
@@ -55,6 +56,7 @@ class ExerciseRepositoryImpl @Inject constructor(
                 name = name,
                 muscleGroups = draft.muscleGroups,
                 description = draft.description.cleanOrNull(),
+                isUnilateral = draft.isUnilateral,
             )
             if (updated > 0) SaveExerciseResult.Saved(exerciseId) else SaveExerciseResult.NotEditable
         }

@@ -41,6 +41,7 @@ sealed interface ExerciseDialog {
         val description: String = "",
         val error: EditorError? = null,
         val trackingType: TrackingType = TrackingType.WEIGHT_REPS,
+        val isUnilateral: Boolean = false,
     ) : ExerciseDialog
 
     data class ConfirmDelete(val exercise: Exercise, val planUsages: Int) : ExerciseDialog
@@ -103,6 +104,7 @@ class ExerciseLibraryViewModel @Inject constructor(
             muscleGroups = exercise.muscleGroups,
             description = exercise.description.orEmpty(),
             trackingType = exercise.trackingType,
+            isUnilateral = exercise.isUnilateral,
         )
     }
 
@@ -116,7 +118,7 @@ class ExerciseLibraryViewModel @Inject constructor(
         val editor = _dialog.value as? ExerciseDialog.Editor ?: return
         val editingId = editor.editingId ?: return
         operations.launch {
-            val draft = ExerciseDraft(editor.name, editor.muscleGroups, editor.description, editor.trackingType)
+            val draft = ExerciseDraft(editor.name, editor.muscleGroups, editor.description, editor.trackingType, editor.isUnilateral)
             val result = repository.updateCustom(editingId, draft)
             if (result is SaveExerciseResult.Saved) _dialog.value = null
             else result.editorError()?.let(::setEditorError)

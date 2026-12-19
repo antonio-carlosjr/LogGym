@@ -470,7 +470,7 @@ class SessionRepositoryImpl @Inject constructor(
         val right = sides.getOrNull(1)?.takeIf { it > 0 }
         // Parado antes do lado direito começar: registra um valor único (editável depois).
         val values = set.values().copy(durationSeconds = first, sidesSplit = right != null,
-            durationSecondsRight = right, weightKgRight = if (right != null) set.weightKgRight ?: set.weightKg else null)
+            durationSecondsRight = right, weightKgRight = null)
         // Primeiro registra (e inicia o descanso); só então limpa o cronômetro — uma interrupção entre os dois deixa
         // um cronômetro de série já concluída, que o mapeamento ignora e o próximo início substitui.
         saveSetAndSetCompleted(setId, values, true)

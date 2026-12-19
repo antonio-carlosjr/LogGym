@@ -450,4 +450,12 @@
     <string name="set_sheet_reps_left">Esquerda</string>
     <string name="set_sheet_reps_right">Direita</string>
     <string name="set_sheet_weight_optional">Carga (opcional, fora do volume)</string>
+    <string name="exercise_unilateral">Unilateral</string>
+    <string name="exercise_unilateral_hint">Um lado por vez: registra por lado e o volume conta os dois</string>
+    <string name="per_side_suffix">/lado</string>
+    <string name="history_set_right">Direita: %1$s</string>
+    <string name="history_set_sides">Esquerda e direita: %1$s</string>
+    <string name="history_set_per_side">por lado</string>
+    <string name="set_tile_summary_right">Direita: %1$s repetições, %2$s kg</string>
+    <string name="set_tile_summary_right_time">Direita: %1$s segundos</string>
 </resources>

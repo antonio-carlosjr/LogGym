@@ -1,5 +1,7 @@
 package com.loggym.ui.exercises
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +54,16 @@ internal fun ExerciseEditorFields(editor: ExerciseDialog.Editor,
                 onClick = { onChange { it.copy(trackingType = type) } },
                 label = { Text(if (type == TrackingType.TIME) resources.getString(R.string.ui_tempo_segundos) else resources.getString(R.string.ui_carga_e_repeticoes)) },
             )
+        }
+        // S16: unilateral (um lado por vez) — o registro passa a ser por lado e o volume conta os dois.
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("exercise-unilateral"),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(resources.getString(R.string.exercise_unilateral), style = MaterialTheme.typography.bodyLarge)
+                Text(resources.getString(R.string.exercise_unilateral_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(editor.isUnilateral, { value -> onChange { it.copy(isUnilateral = value) } })
         }
         Text(resources.getString(R.string.ui_grupos_musculares_opcional), style = MaterialTheme.typography.labelLarge)
         FlowRow(

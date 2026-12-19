@@ -68,6 +68,23 @@ fun sessionDurationSeconds(startedAt: Instant, finishedAt: Instant?): Long? =
  * S15: valor compacto de uma série no histórico: "60 kg × 10", "— × 8" (carga ausente), "45 s".
  * Ausente vira "—" e nunca é confundido com zero.
  */
+/**
+ * S16: série com lados — "20 kg × 10/lado" (unilateral sem divisão) ou "E 20 kg × 10 · D 18 kg × 8" (com divisão);
+ * tempo: "0:30/lado" ou "E 0:30 · D 0:25" (carga de referência ao final).
+ */
+fun historySetValue(set: com.loggym.domain.model.SessionSet, type: com.loggym.domain.model.TrackingType, unilateral: Boolean): String {
+    val suffix = if (unilateral) "/lado" else ""
+    if (!set.sidesSplit) return if (type == com.loggym.domain.model.TrackingType.TIME) {
+        (set.durationSeconds?.let(::formatSetDuration) ?: "—") + suffix +
+            (set.weightKg?.let { " · ${com.loggym.domain.logic.WeightFormat.format(it)} kg" } ?: "")
+    } else historySetValue(set.weightKg, set.reps, null, type) + suffix
+    return if (type == com.loggym.domain.model.TrackingType.TIME) {
+        "E " + (set.durationSeconds?.let(::formatSetDuration) ?: "—") + " · D " +
+            (set.durationSecondsRight?.let(::formatSetDuration) ?: "—") +
+            (set.weightKg?.let { " · ${com.loggym.domain.logic.WeightFormat.format(it)} kg" } ?: "")
+    } else "E " + historySetValue(set.weightKg, set.reps, null, type) + " · D " + historySetValue(set.weightKgRight, set.repsRight, null, type)
+}
+
 fun historySetValue(weightKg: Double?, reps: Int?, durationSeconds: Int?, type: com.loggym.domain.model.TrackingType): String =
     if (type == com.loggym.domain.model.TrackingType.TIME) {
         // S16: "0:45", com a carga opcional de referência: "0:45 · 20 kg".
