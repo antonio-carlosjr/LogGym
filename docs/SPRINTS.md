@@ -228,4 +228,9 @@ Feedback do Rhuan e do Henrique sobre a 0.5.0 (19/12/2026). Implementação auto
 - **Cor por divisão:** seletor no plano; mapa de frequência com a cor da divisão e o tom pela intensidade; calendário do histórico colorido.
 - **Dados:** Room **v5**, backup público **v4** e catálogo nativo versionado (v2). Arquivos v2/v3 continuam importáveis.
 - **Versão:** 0.6.0 (versionCode 7).
+- **Verificação (19/12/2026, Windows + emulador API 37):**
+  - JVM: 347 testes, 1 ignorado. Falham só os 4 de `DataStoreDraftTimerStoreTest`, que falham apenas no Windows e passam na CI/Ubuntu.
+  - Instrumentados: 126 testes; um único timeout de idle intermitente em `OnboardingPlanCreationFlowTest` na 2ª rodada (passou na 1ª e em 2 de 2 execuções isoladas).
+  - `lintDebug` sem avisos novos de código.
+  - Pendentes: CI, homologação manual do responsável (cronômetro com tela bloqueada, TalkBack, modo escuro) e teste com o Rhuan.
 
