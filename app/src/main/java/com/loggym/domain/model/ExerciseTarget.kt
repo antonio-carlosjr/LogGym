@@ -46,5 +46,6 @@ private fun validateCommon(sets: Int, rest: Duration) {
 
 fun ExerciseTarget.summary(): String = when (this) {
     is ExerciseTarget.Repetitions -> if (repMin == repMax) "$targetSets × $repMax" else "$targetSets × $repMin–$repMax"
-    is ExerciseTarget.Timed -> "$targetSets × $durationSeconds s"
+    // S16: duração em m:ss ("3 × 0:45").
+    is ExerciseTarget.Timed -> "$targetSets × " + "%d:%02d".format(java.util.Locale.ROOT, durationSeconds / 60, durationSeconds % 60)
 }

@@ -12,6 +12,7 @@ import com.loggym.MainActivity
 import com.loggym.R
 import com.loggym.domain.logic.RestTimer
 import com.loggym.domain.rest.ActiveRestTimer
+import com.loggym.domain.rest.TimerKind
 
 internal object RestTimerNotifications {
     const val CHANNEL_ONGOING_ID = "rest_timer_ongoing"
@@ -97,13 +98,14 @@ internal object RestTimerNotifications {
         nowMillis: Long = System.currentTimeMillis(),
     ): Notification {
         ensureChannels(context)
+        val isSet = rest.kind == TimerKind.SET
         val contentText = if (!rest.exerciseName.isNullOrBlank()) {
             context.getString(R.string.rest_notification_ongoing_exercise, rest.exerciseName, rest.workoutName)
         } else {
             rest.workoutName
         }
 
-        val skipIntent = RestTimerService.skipIntent(context, rest.sessionId)
+        val skipIntent = RestTimerService.skipIntent(context, rest.sessionId, rest.kind)
         val skipPendingIntent = PendingIntent.getService(
             context,
             REQUEST_SKIP_REST,
@@ -114,7 +116,7 @@ internal object RestTimerNotifications {
         val remainingMillis = RestTimer.remainingMillis(rest.endsAtMillis, nowMillis)
         val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING_ID)
             .setSmallIcon(R.drawable.ic_notification_loggym)
-            .setContentTitle(context.getString(R.string.rest_notification_ongoing_title))
+            .setContentTitle(context.getString(if (isSet) R.string.set_timer_notification_title else R.string.rest_notification_ongoing_title))
             .setContentText(contentText)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setOngoing(true)
@@ -125,7 +127,7 @@ internal object RestTimerNotifications {
             .setContentIntent(openSessionPendingIntent(context, REQUEST_OPEN_SESSION_ONGOING))
             .addAction(
                 0,
-                context.getString(R.string.rest_notification_ongoing_skip),
+                context.getString(if (isSet) R.string.set_timer_stop else R.string.rest_notification_ongoing_skip),
                 skipPendingIntent,
             )
 
@@ -151,6 +153,22 @@ internal object RestTimerNotifications {
 
     fun buildFinishedNotification(context: Context, rest: ActiveRestTimer): Notification {
         ensureChannels(context)
+        if (rest.kind == TimerKind.SET) {
+            // S16: meta atingida; a contagem extra continua no app até o usuário tocar em Parar.
+            return NotificationCompat.Builder(context, CHANNEL_FINISHED_ID)
+                .setSmallIcon(R.drawable.ic_notification_loggym)
+                .setContentTitle(context.getString(R.string.set_timer_notification_done_title))
+                .setContentText(context.getString(R.string.set_timer_notification_done_text, rest.exerciseName ?: rest.workoutName))
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setContentIntent(openSessionPendingIntent(context, REQUEST_OPEN_SESSION_FINISHED))
+                .addAction(0, context.getString(R.string.set_timer_stop), PendingIntent.getService(context, REQUEST_SKIP_REST,
+                    RestTimerService.skipIntent(context, rest.sessionId, TimerKind.SET),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                .build()
+        }
         val contentText = if (!rest.exerciseName.isNullOrBlank()) {
             context.getString(R.string.rest_notification_finished_exercise, rest.exerciseName)
         } else {

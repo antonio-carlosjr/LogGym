@@ -134,7 +134,7 @@ class SessionScreenTest {
         assertEquals(60, runBlocking { sessions.observeDraft().first()!!.exercises.single().sets[0].durationSeconds })
         click("Retomar teste")
         waitForScreen()
-        compose.onNodeWithText("60/30 s").assertExists()
+        compose.onNodeWithText("1:00/0:30").assertExists()
         compose.onNodeWithContentDescription("Mais opções do treino").performClick()
         click("Descartar treino")
         click("Cancelar")

@@ -65,6 +65,15 @@ interface SessionRepository {
     /** RF-92: encerra manualmente o descanso. */
     suspend fun skipRest(sessionId: Long)
 
+    /** S16: inicia o cronômetro de uma série de tempo pendente (encerra o descanso); false se não for possível. */
+    suspend fun startSetTimer(setId: Long): Boolean = false
+
+    /** S16: para o cronômetro e conclui a série com o tempo real (por lado no unilateral), iniciando o descanso. */
+    suspend fun stopSetTimer(sessionId: Long) = Unit
+
+    /** S16: descarta o cronômetro sem registrar. */
+    suspend fun cancelSetTimer(sessionId: Long) = Unit
+
     /** RF-107 a RF-115: converte o rascunho em registro definitivo de forma atômica; S15: [partial] marca registro parcial. */
     suspend fun finishSession(sessionId: Long, partial: Boolean = false): FinishSessionResult
 

@@ -110,8 +110,10 @@ internal object BackupData {
         require(found.containsAll(required)) { "Catálogo nativo incompatível" }
         db.query("SELECT we.*, e.tracking_type FROM workout_exercises we JOIN exercises e ON e.id=we.exercise_id").use { c -> while(c.moveToNext()) target(c) }
         db.query("SELECT * FROM session_exercises").use { c -> while(c.moveToNext()) target(c) }
-        db.query("SELECT ss.*, e.tracking_type FROM session_sets ss JOIN session_exercises e ON e.id=ss.session_exercise_id").use { c -> while(c.moveToNext()) {
-            SetValues(c.optionalDouble("weight_kg"),c.optionalNumber("reps")?.toInt(),c.optionalNumber("duration_seconds")?.toInt()).validate(TrackingType.valueOf(c.text("tracking_type")))
+        db.query("SELECT ss.*, e.tracking_type, e.is_unilateral FROM session_sets ss JOIN session_exercises e ON e.id=ss.session_exercise_id").use { c -> while(c.moveToNext()) {
+            SetValues(c.optionalDouble("weight_kg"),c.optionalNumber("reps")?.toInt(),c.optionalNumber("duration_seconds")?.toInt(),
+                c.number("sides_split")==1L,c.optionalDouble("weight_kg_right"),c.optionalNumber("reps_right")?.toInt(),c.optionalNumber("duration_seconds_right")?.toInt())
+                .validate(TrackingType.valueOf(c.text("tracking_type")), c.number("is_unilateral")==1L)
         } }
         val references = mapOf("exercises" to "SELECT MAX(exercise_id) FROM session_exercises", "plans" to "SELECT MAX(source_plan_id) FROM sessions", "workouts" to "SELECT MAX(source_workout_id) FROM sessions")
         for(table in BackupFormat.tables) {

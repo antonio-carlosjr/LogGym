@@ -198,7 +198,9 @@ fun SessionScreen(
     /** Leva os valores da folha ao ViewModel pelo mesmo caminho da digitação (debounce/protocolo S6). */
     fun applyDraft(exercise: SessionExercise, set: SessionSet, draft: SetDraft) {
         if (set.isCompleted) return
-        viewModel.edit(set.id) { it.copy(weight = draft.weight, reps = draft.reps, duration = draft.duration) }
+        viewModel.edit(set.id) { it.copy(weight = draft.weight, reps = draft.reps, duration = draft.duration,
+            sidesSplit = draft.sidesSplit, weightRight = draft.weightRight, repsRight = draft.repsRight,
+            durationRight = draft.durationRight) }
         if (draft.applyWeightToNext && exercise.trackingType == TrackingType.WEIGHT_REPS) {
             exercise.sets.dropWhile { it.id != set.id }.drop(1).filter { !it.isCompleted }.forEach { next ->
                 viewModel.edit(next.id) { it.copy(weight = draft.weight) }
@@ -285,7 +287,13 @@ fun SessionScreen(
                     state.saving -> Text(resources.getString(R.string.ui_salvando), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                state.remainingSeconds?.let { seconds ->
+                val setTimer = state.session?.setTimer
+                val phase = state.setTimerPhase
+                if (setTimer != null && phase != null) {
+                    val name = state.session?.exercises?.firstOrNull { e -> e.sets.any { it.id == setTimer.setId } }?.name.orEmpty()
+                    SetTimerCard(name, setTimer, phase, !state.busy, viewModel::stopSetTimer, viewModel::cancelSetTimer)
+                }
+                if (setTimer == null) state.remainingSeconds?.let { seconds ->
                     val total = state.session?.restTimer?.let { Duration.between(it.startedAt, it.endsAt).seconds } ?: 0L
                     RestCard(seconds, total, !state.busy, viewModel::skipRest)
                 }
@@ -363,8 +371,14 @@ fun SessionScreen(
                                     SetTilesRow(exercise, state.entries, state.busy, state.autoCompleting,
                                         onPrimary = { set ->
                                             val entry = state.entries[set.id] ?: SetEntry.from(set)
-                                            if (!set.isCompleted && entry.readyToComplete(exercise.trackingType)) viewModel.toggle(set.id)
-                                            else editingId = set.id
+                                            val timerSetId = state.session?.setTimer?.setId
+                                            when {
+                                                // S16: série de tempo pendente: toque inicia o cronômetro; tocar de novo para.
+                                                exercise.trackingType == com.loggym.domain.model.TrackingType.TIME && !set.isCompleted ->
+                                                    if (timerSetId == set.id) viewModel.stopSetTimer() else viewModel.startSetTimer(set.id)
+                                                !set.isCompleted && entry.readyToComplete(exercise.trackingType) -> viewModel.toggle(set.id)
+                                                else -> editingId = set.id
+                                            }
                                         },
                                         onEdit = { set -> editingId = set.id },
                                         onRemove = { set -> viewModel.remove(set.id) },
@@ -444,7 +458,10 @@ fun SessionScreen(
                 onSave = { draft -> applyDraft(exercise, set, draft); viewModel.finishEditing(set.id); editingId = null },
                 onComplete = { draft -> applyDraft(exercise, set, draft); viewModel.toggle(set.id); editingId = null },
                 onUncomplete = { viewModel.toggle(set.id) },
-                onRemove = { viewModel.remove(set.id); editingId = null })
+                onRemove = { viewModel.remove(set.id); editingId = null },
+                onStartTimer = if (exercise.trackingType == TrackingType.TIME && !set.isCompleted) {
+                    { applyDraft(exercise, set, SetDraft(entry.weight, entry.reps, entry.duration, false)); viewModel.startSetTimer(set.id); editingId = null }
+                } else null)
         }
     }
     if (historyId != null && selectedHistory != null) {
@@ -578,6 +595,59 @@ private fun RestCard(seconds: Long, totalSeconds: Long, enabled: Boolean, onSkip
             if (seconds > 0 && totalSeconds > 0) LinearProgressIndicator(
                 progress = { (1f - seconds.toFloat() / totalSeconds).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().padding(end = 12.dp).height(6.dp).clearAndSetSemantics {},
+                drawStopIndicator = {})
+        }
+    }
+}
+
+/**
+ * S16: cronômetro da série de tempo no rodapé (mesma área do descanso): preparação 3-2-1, contagem até a meta,
+ * troca de lado no unilateral e, depois da meta, o tempo extra até Parar. Vibra a cada mudança de fase.
+ */
+@Composable
+private fun SetTimerCard(exerciseName: String, timer: com.loggym.domain.logic.SetTimer,
+    phase: com.loggym.domain.logic.SetTimer.Phase, enabled: Boolean, onStop: () -> Unit, onCancel: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val phaseKey = when (phase) {
+        is com.loggym.domain.logic.SetTimer.Phase.Preparing -> "prep"
+        is com.loggym.domain.logic.SetTimer.Phase.Counting -> "count${phase.side}"
+        is com.loggym.domain.logic.SetTimer.Phase.Switching -> "switch"
+        is com.loggym.domain.logic.SetTimer.Phase.Overtime -> "over"
+    }
+    LaunchedEffect(phaseKey) {
+        if (phaseKey != "prep") haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+    }
+    val (big, label, progress) = when (phase) {
+        is com.loggym.domain.logic.SetTimer.Phase.Preparing ->
+            Triple("${phase.secondsLeft}", stringResource(R.string.set_timer_prepare), null)
+        is com.loggym.domain.logic.SetTimer.Phase.Counting -> Triple(
+            com.loggym.ui.util.formatSetDuration(phase.remainingSeconds.toInt()),
+            if (timer.sides == 2) stringResource(if (phase.side == 0) R.string.set_timer_side_left else R.string.set_timer_side_right)
+            else com.loggym.ui.util.formatSetDuration(timer.targetSeconds), phase.progress)
+        is com.loggym.domain.logic.SetTimer.Phase.Switching ->
+            Triple("${phase.secondsLeft}", stringResource(R.string.set_timer_switch), null)
+        is com.loggym.domain.logic.SetTimer.Phase.Overtime ->
+            Triple("+" + com.loggym.ui.util.formatSetDuration(phase.extraSeconds.toInt()), stringResource(R.string.set_timer_overtime), 1f)
+    }
+    val overtime = phase is com.loggym.domain.logic.SetTimer.Phase.Overtime
+    Surface(shape = RoundedCornerShape(24.dp),
+        color = if (overtime) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (overtime) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 6.dp, tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth().testTag("set-timer-banner")) {
+        Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 12.dp)) {
+            Text(exerciseName, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                    Text(big, style = MaterialTheme.typography.displaySmall, modifier = Modifier.testTag("set-timer-value"))
+                    Text(label.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp, maxLines = 1)
+                }
+                TextButton(onClick = onCancel, enabled = enabled, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("set-timer-cancel")) { Text(stringResource(R.string.set_timer_cancel)) }
+                Button(onClick = onStop, enabled = enabled && phase !is com.loggym.domain.logic.SetTimer.Phase.Preparing,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("set-timer-stop")) { Text(stringResource(R.string.set_timer_stop)) }
+            }
+            if (progress != null) LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(end = 12.dp, top = 4.dp).height(6.dp).clearAndSetSemantics {},
                 drawStopIndicator = {})
         }
     }

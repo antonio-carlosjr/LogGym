@@ -68,6 +68,48 @@ class SessionRepositoryTest {
         assertEquals(0, draft().pendingSetCount)
     }
 
+    @Test fun setTimerCountsFromPreparationAndStopRecordsRealDurationThenRests() = runBlocking {
+        val session = start()
+        val weight = session.exercises[0].sets.first()
+        val timed = session.exercises[1].sets.first()
+        sessions.saveSetAndSetCompleted(weight.id, SetValues(10.0, 8), true)
+        assertTrue(draft().restTimer != null)
+        assertFalse(sessions.startSetTimer(weight.id))
+        assertTrue(sessions.startSetTimer(timed.id))
+        val timer = draft().setTimer!!
+        assertNull(draft().restTimer)
+        assertEquals(timed.id, timer.setId)
+        assertEquals(30, timer.targetSeconds)
+        assertEquals(clock.instant().plusSeconds(3), timer.startedAt)
+        clock.now = clock.now.plusSeconds(3 + 37)
+        sessions.stopSetTimer(session.id)
+        val after = draft()
+        assertNull(after.setTimer)
+        val recorded = after.exercises[1].sets.first()
+        assertTrue(recorded.isCompleted)
+        assertEquals(37, recorded.durationSeconds)
+        assertEquals(clock.instant().plusSeconds(60), after.restTimer!!.endsAt)
+    }
+
+    @Test fun cancelledOrPreparationOnlySetTimerRecordsNothing() = runBlocking {
+        val session = start()
+        val timed = session.exercises[1].sets.first()
+        assertTrue(sessions.startSetTimer(timed.id))
+        sessions.cancelSetTimer(session.id)
+        assertNull(draft().setTimer)
+        assertFalse(draft().exercises[1].sets.first().isCompleted)
+        assertTrue(sessions.startSetTimer(timed.id))
+        clock.now = clock.now.plusSeconds(2)
+        sessions.stopSetTimer(session.id)
+        assertNull(draft().setTimer)
+        assertFalse(draft().exercises[1].sets.first().isCompleted)
+        sessions.saveSetAndSetCompleted(session.exercises[0].sets.first().id, SetValues(10.0, 8), true)
+        assertTrue(sessions.startSetTimer(timed.id))
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(session.id, partial = true))
+        assertNull(db.sessionDao().getSessionEntity(session.id)!!.setTimerSetId)
+        assertNull(sessions.observeSession(session.id).first()!!.setTimer)
+    }
+
     @Test fun mixedSessionFinishesAndPrefillsOnlyCompletedValues() = runBlocking {
         val before = start()
         val weight = before.exercises[0].sets.first()

@@ -69,8 +69,17 @@ fun sessionDurationSeconds(startedAt: Instant, finishedAt: Instant?): Long? =
  * Ausente vira "—" e nunca é confundido com zero.
  */
 fun historySetValue(weightKg: Double?, reps: Int?, durationSeconds: Int?, type: com.loggym.domain.model.TrackingType): String =
-    if (type == com.loggym.domain.model.TrackingType.TIME) durationSeconds?.let { "$it s" } ?: "—"
-    else {
+    if (type == com.loggym.domain.model.TrackingType.TIME) {
+        // S16: "0:45", com a carga opcional de referência: "0:45 · 20 kg".
+        (durationSeconds?.let(::formatSetDuration) ?: "—") +
+            (weightKg?.let { " · ${com.loggym.domain.logic.WeightFormat.format(it)} kg" } ?: "")
+    } else {
         val weight = weightKg?.let { "${com.loggym.domain.logic.WeightFormat.format(it)} kg" } ?: "—"
         "$weight × ${reps ?: "—"}"
     }
+
+/** S16: duração de série sempre em `m:ss` ("0:45", "1:30", "12:05"). */
+fun formatSetDuration(seconds: Int): String = "%d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
+
+/** S16: texto digitado em segundos exibido como `m:ss`; texto não numérico volta como está. */
+fun formatSetDurationText(text: String): String = text.toIntOrNull()?.takeIf { it >= 0 }?.let(::formatSetDuration) ?: text

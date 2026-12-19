@@ -1,5 +1,6 @@
 package com.loggym.data.repository
 
+import com.loggym.domain.model.TrackingType
 import com.loggym.domain.backup.PersistenceCoordinator
 import androidx.room.withTransaction
 import com.loggym.data.local.LogGymDatabase
@@ -124,7 +125,7 @@ class SessionRepositoryImpl @Inject constructor(
                     ),
                 )
                 val previous = if (prefillEnabled) sessionDao.getLastCompletedSets(item.exercise.id, item.exercise.trackingType)
-                    .map { SetValues(weightKg = it.weightKg, reps = it.reps, durationSeconds = it.durationSeconds) } else emptyList()
+                    .map { it.values().fitTo(item.exercise.isUnilateral) } else emptyList()
                 val sets = SetPrefill.build(prescription.targetSets, previous).mapIndexed { setPosition, values ->
                     SessionSetEntity(
                         sessionExerciseId = sessionExerciseId,
@@ -132,6 +133,10 @@ class SessionRepositoryImpl @Inject constructor(
                         weightKg = values.weightKg,
                         reps = values.reps,
                         durationSeconds = values.durationSeconds,
+                        sidesSplit = values.sidesSplit,
+                        weightKgRight = values.weightKgRight,
+                        repsRight = values.repsRight,
+                        durationSecondsRight = values.durationSecondsRight,
                         isCompleted = false,
                     )
                 }
@@ -144,8 +149,8 @@ class SessionRepositoryImpl @Inject constructor(
         val exercise = sessionDao.getExerciseOfSet(setId) ?: return@withTransaction
         check(sessionDao.countDraftExercise(exercise.id) > 0) { "O treino não está em andamento." }
         check(sessionDao.getSet(setId)?.isCompleted == false) { "Desmarque a série para editar." }
-        values.validate(exercise.trackingType)
-        sessionDao.updateSetValues(setId, values.weightKg, values.reps, values.durationSeconds)
+        values.validate(exercise.trackingType, exercise.isUnilateral)
+        sessionDao.updateSetValues(setId, values.weightKg, values.reps, values.durationSeconds, values.sidesSplit, values.weightKgRight, values.repsRight, values.durationSecondsRight)
         Unit
     }
     }
@@ -157,9 +162,9 @@ class SessionRepositoryImpl @Inject constructor(
                 val exercise = requireNotNull(sessionDao.getExerciseOfSet(setId))
                 check(sessionDao.countDraftExercise(exercise.id) > 0) { "O treino não está em andamento." }
                 val before = requireNotNull(sessionDao.getSet(setId))
-                values.validate(exercise.trackingType)
+                values.validate(exercise.trackingType, exercise.isUnilateral)
                 if (before.isCompleted == completed) return@withTransaction
-                sessionDao.updateSetValues(setId, values.weightKg, values.reps, values.durationSeconds)
+                sessionDao.updateSetValues(setId, values.weightKg, values.reps, values.durationSeconds, values.sidesSplit, values.weightKgRight, values.repsRight, values.durationSecondsRight)
                 check(sessionDao.updateSetCompleted(setId, completed) > 0)
                 if (completed) {
                     // S16: concluir a última série do treino não inicia descanso (o próximo passo é finalizar).
@@ -255,7 +260,7 @@ class SessionRepositoryImpl @Inject constructor(
             )
             val previous = if (prefillEnabled) {
                 sessionDao.getLastCompletedSets(exercise.id, exercise.trackingType)
-                    .map { SetValues(weightKg = it.weightKg, reps = it.reps, durationSeconds = it.durationSeconds) }
+                    .map { it.values().fitTo(exercise.isUnilateral) }
             } else {
                 emptyList()
             }
@@ -266,6 +271,10 @@ class SessionRepositoryImpl @Inject constructor(
                     weightKg = values.weightKg,
                     reps = values.reps,
                     durationSeconds = values.durationSeconds,
+                    sidesSplit = values.sidesSplit,
+                    weightKgRight = values.weightKgRight,
+                    repsRight = values.repsRight,
+                    durationSecondsRight = values.durationSecondsRight,
                     isCompleted = false,
                 )
             }
@@ -287,7 +296,7 @@ class SessionRepositoryImpl @Inject constructor(
             if (matching.isEmpty()) return@withTransaction false
             val previous = if (prefillEnabled) {
                 sessionDao.getLastCompletedSets(exerciseId, target.trackingType)
-                    .map { SetValues(weightKg = it.weightKg, reps = it.reps, durationSeconds = it.durationSeconds) }
+                    .map { it.values().fitTo(matching.first().exercise.isUnilateral) }
             } else {
                 emptyList()
             }
@@ -313,6 +322,10 @@ class SessionRepositoryImpl @Inject constructor(
                                     weightKg = values.weightKg,
                                     reps = values.reps,
                                     durationSeconds = values.durationSeconds,
+                                    sidesSplit = values.sidesSplit,
+                                    weightKgRight = values.weightKgRight,
+                                    repsRight = values.repsRight,
+                                    durationSecondsRight = values.durationSecondsRight,
                                     isCompleted = false,
                                 )
                             },
@@ -413,6 +426,62 @@ class SessionRepositoryImpl @Inject constructor(
         return coordinator.write { sessionDao.updateDraftWorkoutName(sessionId, trimmed) > 0 }
     }
 
+    override suspend fun startSetTimer(setId: Long): Boolean {
+        var started: Pair<SessionExerciseEntity, com.loggym.domain.logic.SetTimer>? = null
+        coordinator.write {
+            database.withTransaction {
+                val exercise = sessionDao.getExerciseOfSet(setId) ?: return@withTransaction
+                if (sessionDao.countDraftExercise(exercise.id) == 0 || exercise.trackingType != TrackingType.TIME) return@withTransaction
+                val set = sessionDao.getSet(setId) ?: return@withTransaction
+                if (set.isCompleted) return@withTransaction
+                val target = set.durationSeconds ?: exercise.targetDurationSeconds ?: return@withTransaction
+                val timer = com.loggym.domain.logic.SetTimer.start(setId, clock.instant(), target, if (exercise.isUnilateral) 2 else 1)
+                sessionDao.updateRest(exercise.sessionId, startedAt = null, endsAt = null)
+                sessionDao.updateSetTimer(exercise.sessionId, setId, timer.startedAt, timer.targetSeconds)
+                started = exercise to timer
+            }
+        }
+        val (exercise, timer) = started ?: return false
+        restTimerController.onRestCleared(exercise.sessionId)
+        restTimerController.onRestStarted(
+            sessionId = exercise.sessionId,
+            workoutName = sessionDao.getWorkoutName(exercise.sessionId).orEmpty(),
+            exerciseName = exercise.exerciseName,
+            restTimer = RestTimer(timer.startedAt, timer.targetReachedAt),
+            kind = com.loggym.domain.rest.TimerKind.SET,
+        )
+        return true
+    }
+
+    override suspend fun stopSetTimer(sessionId: Long) {
+        val session = sessionDao.getSessionEntity(sessionId) ?: return
+        val setId = session.setTimerSetId ?: return
+        val startedAt = session.setTimerStartedAt
+        val target = session.setTimerTargetSeconds
+        val exercise = sessionDao.getExerciseOfSet(setId)
+        val set = sessionDao.getSet(setId)
+        if (startedAt == null || target == null || exercise == null || set == null || set.isCompleted) {
+            cancelSetTimer(sessionId); return
+        }
+        val timer = com.loggym.domain.logic.SetTimer(setId, startedAt, target, if (exercise.isUnilateral) 2 else 1)
+        val sides = timer.sideDurations(clock.instant())
+        val first = sides[0]
+        if (first <= 0) { cancelSetTimer(sessionId); return }
+        val right = sides.getOrNull(1)?.takeIf { it > 0 }
+        // Parado antes do lado direito começar: registra um valor único (editável depois).
+        val values = set.values().copy(durationSeconds = first, sidesSplit = right != null,
+            durationSecondsRight = right, weightKgRight = if (right != null) set.weightKgRight ?: set.weightKg else null)
+        // Primeiro registra (e inicia o descanso); só então limpa o cronômetro — uma interrupção entre os dois deixa
+        // um cronômetro de série já concluída, que o mapeamento ignora e o próximo início substitui.
+        saveSetAndSetCompleted(setId, values, true)
+        coordinator.write { sessionDao.updateSetTimer(sessionId, null, null, null) }
+    }
+
+    override suspend fun cancelSetTimer(sessionId: Long) {
+        coordinator.write { sessionDao.updateSetTimer(sessionId, null, null, null) }
+        restTimerController.onRestCleared(sessionId)
+    }
+
     override suspend fun skipRest(sessionId: Long) {
         coordinator.write { sessionDao.updateRest(sessionId, startedAt = null, endsAt = null) }
         restTimerController.onRestCleared(sessionId)
@@ -456,8 +525,8 @@ class SessionRepositoryImpl @Inject constructor(
         database.withTransaction {
             val exercise = sessionDao.getExerciseOfSet(setId) ?: return@withTransaction false
             if (sessionDao.countCompletedExercise(exercise.id) == 0) return@withTransaction false
-            values.validate(exercise.trackingType)
-            sessionDao.updateCompletedSetValues(setId, values.weightKg, values.reps, values.durationSeconds) > 0
+            values.validate(exercise.trackingType, exercise.isUnilateral)
+            sessionDao.updateCompletedSetValues(setId, values.weightKg, values.reps, values.durationSeconds, values.sidesSplit, values.weightKgRight, values.repsRight, values.durationSecondsRight) > 0
         }
     }
 
@@ -494,3 +563,6 @@ class SessionRepositoryImpl @Inject constructor(
     }
 
 }
+
+/** S16: valores completos de uma série gravada (inclui lados). */
+internal fun SessionSetEntity.values() = SetValues(weightKg, reps, durationSeconds, sidesSplit, weightKgRight, repsRight, durationSecondsRight)
