@@ -28,8 +28,11 @@ data class BackupHeader(val magic: String = "LOGGYM_BACKUP", val version: Int = 
  */
 data class BackupRow(val table: String, val values: JsonObject, val version: Int = BackupFormat.VERSION)
 object BackupFormat {
-    /** S15: v3 acrescenta `sessions.is_partial`; v2 continua importável com o default. */
-    const val VERSION = 3
+    /**
+     * S15: v3 acrescenta `sessions.is_partial`. S16: v4 acrescenta unilateral, cronômetro de série e cor da divisão.
+     * Versões anteriores continuam importáveis com os defaults declarados em [BackupColumns].
+     */
+    const val VERSION = 4
     val SUPPORTED_VERSIONS = 2..VERSION
     const val MAX_BYTES = 64L * 1024 * 1024
     const val MAX_LINE = 1024 * 1024
@@ -37,9 +40,17 @@ object BackupFormat {
     val json = Json { encodeDefaults = true; explicitNulls = true; ignoreUnknownKeys = false; isLenient = false }
     val tables = listOf("exercises", "plans", "workouts", "workout_exercises", "sessions", "session_exercises", "session_sets")
     fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-    val catalog: String get() = sha(NativeExercises.all.joinToString("\n") {
-        "${it.key}|${it.name}|${Converters.encodeMuscleGroups(it.muscleGroups)}|${it.description}"
+    /**
+     * S16: hash versionado do catálogo nativo. A v1 é o formato original (chave|nome|grupos|descrição dos nativos
+     * originais) e precisa reproduzir exatamente o hash publicado; da v2 em diante entram tipo e unilateral.
+     */
+    fun catalogHash(version: Int): String = sha(NativeExercises.all.filter { it.catalogVersion <= version }.joinToString("\n") {
+        val base = "${it.key}|${it.name}|${Converters.encodeMuscleGroups(it.muscleGroups)}|${it.description}"
+        if (version == 1) base else "$base|${it.trackingType.key}|${it.isUnilateral}"
     }.toByteArray(Charsets.UTF_8))
+    val catalog: String get() = catalogHash(NativeExercises.CATALOG_VERSION)
+    /** Versão do catálogo de um arquivo; nula quando desconhecida (por exemplo, de um app mais novo). */
+    fun catalogVersionOf(hash: String): Int? = (1..NativeExercises.CATALOG_VERSION).firstOrNull { catalogHash(it) == hash }
 
     fun write(output: OutputStream, header: BackupHeader, rows: Sequence<BackupRow>) {
         require(header.version == VERSION) { "Somente o formato vigente pode ser exportado" }
@@ -116,7 +127,7 @@ object BackupFormat {
                     if (!legacyUndo) require(prefs.getValue("autoCompleteEnabled").jsonPrimitive.let { !it.isString && it.booleanOrNull != null })
                     require(fields.getValue("previousOnboarding").let { it == JsonNull || it.jsonPrimitive.let { p -> !p.isString && p.booleanOrNull != null } })
                     metadata = json.decodeFromJsonElement<BackupHeader>(data)
-                    require(metadata.catalog == catalog) { "Catálogo incompatível" }
+                    require(catalogVersionOf(metadata.catalog) != null) { "Catálogo de exercícios mais novo que o deste app: atualize o LogGym" }
                     require(metadata.magic == if (internal) "LOGGYM_UNDO" else "LOGGYM_BACKUP") { "Arquivo não é um backup LogGym" }
                     require(internal || metadata.previousOnboarding == null)
                     require(metadata.floors.keys == tables.toSet() && metadata.floors.values.all { it >= 0 && it < Long.MAX_VALUE })

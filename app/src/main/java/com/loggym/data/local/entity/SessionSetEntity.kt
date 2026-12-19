@@ -27,4 +27,12 @@ data class SessionSetEntity(
     val reps: Int?,
     @ColumnInfo(name = "duration_seconds") val durationSeconds: Int? = null,
     @ColumnInfo(name = "is_completed") val isCompleted: Boolean,
+    /**
+     * S16 (unilateral): sem divisão, os campos-base valem para cada lado; com divisão, os campos-base são
+     * a esquerda e os `_right` a direita. Nulo continua distinto de zero.
+     */
+    @ColumnInfo(name = "sides_split", defaultValue = "0") val sidesSplit: Boolean = false,
+    @ColumnInfo(name = "weight_kg_right") val weightKgRight: Double? = null,
+    @ColumnInfo(name = "reps_right") val repsRight: Int? = null,
+    @ColumnInfo(name = "duration_seconds_right") val durationSecondsRight: Int? = null,
 )

@@ -42,8 +42,16 @@ class BackupFormatTest {
     }
     @Test fun rejectsUnknownVersionAndCatalog() {
         val bytes = encode().toString(Charsets.UTF_8)
-        for (bad in listOf(bytes.replace("\"version\":3", "\"version\":4"), bytes.replace(BackupFormat.catalog, "unknown")))
+        for (bad in listOf(bytes.replace("\"version\":${BackupFormat.VERSION}", "\"version\":${BackupFormat.VERSION + 1}"), bytes.replace(BackupFormat.catalog, "unknown")))
             assertTrue(runCatching { read(bad.toByteArray()) }.isFailure)
+    }
+    /** S16: o hash do catálogo original (v1) é imutável, e arquivos com ele continuam aceitos. */
+    @Test fun catalogIsVersionedAndLegacyHashStaysStable() {
+        assertEquals("adf8dd2672b6058798d707591396832b9de88ee5e81869620f49797921bc694a", BackupFormat.catalogHash(1))
+        assertEquals(1, BackupFormat.catalogVersionOf(BackupFormat.catalogHash(1)))
+        assertEquals(com.loggym.data.seed.NativeExercises.CATALOG_VERSION, BackupFormat.catalogVersionOf(BackupFormat.catalog))
+        val legacy = encode().toString(Charsets.UTF_8).replace(BackupFormat.catalog, BackupFormat.catalogHash(1))
+        assertEquals(BackupFormat.catalogHash(1), read(rewriteBackupHeader(legacy.toByteArray()) { it }).catalog)
     }
     /** S15: arquivos v2 continuam importáveis; as linhas carregam a versão de origem para receber defaults. */
     @Test fun v2RemainsReadableAndRowsCarryTheirSourceVersion() {
@@ -63,7 +71,7 @@ class BackupFormatTest {
     }
     @Test fun rejectsDuplicateKeysMissingFieldsAndWrongTypes() {
         val text = encode().toString(Charsets.UTF_8)
-        listOf(text.replace("\"version\":3", "\"version\":3,\"version\":3"),
+        listOf(text.replace("\"version\":${BackupFormat.VERSION}", "\"version\":${BackupFormat.VERSION},\"version\":${BackupFormat.VERSION}"),
             text.replace("\"magic\":\"LOGGYM_BACKUP\",", ""),
             text.replace("\"prefillEnabled\":false", "\"prefillEnabled\":\"false\""),
             text.replace(",\"autoCompleteEnabled\":false", ""),

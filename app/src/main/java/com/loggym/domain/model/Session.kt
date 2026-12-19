@@ -22,6 +22,10 @@ data class Session(
     val sourceWorkoutId: Long? = null,
     /** S15: registro parcial (somente sessões concluídas). */
     val isPartial: Boolean = false,
+    /** S16: cronômetro da série de tempo em andamento (no máximo um por treino). */
+    val setTimer: com.loggym.domain.logic.SetTimer? = null,
+    /** S16: snapshot da cor da divisão (índice da paleta); nulo = automática. */
+    val workoutColor: Int? = null,
 ) {
     val completedSetCount: Int get() = exercises.sumOf { it.completedSetCount }
     val pendingSetCount: Int get() = exercises.sumOf { exercise -> exercise.sets.count { !it.isCompleted } }
@@ -38,6 +42,8 @@ data class SessionExercise(
     val target: ExerciseTarget,
     val sets: List<SessionSet>,
     val trackingType: TrackingType = target.trackingType,
+    /** S16: snapshot de "unilateral". */
+    val isUnilateral: Boolean = false,
 ) {
     val completedSetCount: Int get() = sets.count { it.isCompleted }
     val isCompleted: Boolean get() = sets.isNotEmpty() && sets.all { it.isCompleted }
@@ -50,6 +56,11 @@ data class SessionSet(
     val reps: Int?,
     val isCompleted: Boolean,
     val durationSeconds: Int? = null,
+    /** S16 (unilateral): com divisão, os campos-base são a esquerda e os `Right` a direita. */
+    val sidesSplit: Boolean = false,
+    val weightKgRight: Double? = null,
+    val repsRight: Int? = null,
+    val durationSecondsRight: Int? = null,
 )
 
 data class SessionSummary(

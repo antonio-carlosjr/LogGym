@@ -27,6 +27,26 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 }
 
 /** S15: marcação de registro parcial; sessões existentes ficam completas. */
+/**
+ * S16: séries de tempo com cronômetro, unilateral e cor da divisão. Somente colunas novas com default
+ * ou nulas: nenhum dado existente muda (nulo continua nulo, zero continua zero).
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `exercises` ADD COLUMN `is_unilateral` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `session_exercises` ADD COLUMN `is_unilateral` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `session_sets` ADD COLUMN `sides_split` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `session_sets` ADD COLUMN `weight_kg_right` REAL")
+        db.execSQL("ALTER TABLE `session_sets` ADD COLUMN `reps_right` INTEGER")
+        db.execSQL("ALTER TABLE `session_sets` ADD COLUMN `duration_seconds_right` INTEGER")
+        db.execSQL("ALTER TABLE `sessions` ADD COLUMN `set_timer_set_id` INTEGER")
+        db.execSQL("ALTER TABLE `sessions` ADD COLUMN `set_timer_started_at` INTEGER")
+        db.execSQL("ALTER TABLE `sessions` ADD COLUMN `set_timer_target_seconds` INTEGER")
+        db.execSQL("ALTER TABLE `sessions` ADD COLUMN `workout_color` INTEGER")
+        db.execSQL("ALTER TABLE `workouts` ADD COLUMN `color` INTEGER")
+    }
+}
+
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `sessions` ADD COLUMN `is_partial` INTEGER NOT NULL DEFAULT 0")

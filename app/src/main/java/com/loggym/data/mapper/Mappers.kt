@@ -29,6 +29,7 @@ fun ExerciseEntity.toDomain() = Exercise(
     userNote = userNote,
     isCustom = isCustom,
     trackingType = trackingType,
+    isUnilateral = isUnilateral,
 )
 
 fun PlanEntity.toSummary() = PlanSummary(id = id, name = name, isActive = isActive)
@@ -45,6 +46,7 @@ fun WorkoutWithExercises.toDomain() = Workout(
     planId = workout.planId,
     name = workout.name,
     position = workout.position,
+    color = workout.color,
     exercises = exercises
         .map { item ->
             val prescription = item.workoutExercise
@@ -90,6 +92,8 @@ fun SessionWithExercises.toDomain() = Session(
     exercises = exercises.map { it.toDomain() }.sortedBy { it.position },
     sourceWorkoutId = session.sourceWorkoutId,
     isPartial = session.isPartial,
+    setTimer = setTimerOf(session, exercises),
+    workoutColor = session.workoutColor,
 )
 
 internal fun SessionExerciseWithSets.toDomain() = SessionExercise(
@@ -99,6 +103,7 @@ internal fun SessionExerciseWithSets.toDomain() = SessionExercise(
     muscleGroups = exercise.muscleGroups,
     position = exercise.position,
     trackingType = exercise.trackingType,
+    isUnilateral = exercise.isUnilateral,
     target = exerciseTarget(exercise.targetSets, exercise.repMin, exercise.repMax, exercise.restSeconds, exercise.targetDurationSeconds),
     sets = sets.map { it.toDomain() }.sortedBy { it.position },
 )
@@ -110,7 +115,20 @@ private fun SessionSetEntity.toDomain() = SessionSet(
     reps = reps,
     isCompleted = isCompleted,
     durationSeconds = durationSeconds,
+    sidesSplit = sidesSplit,
+    weightKgRight = weightKgRight,
+    repsRight = repsRight,
+    durationSecondsRight = durationSecondsRight,
 )
+
+/** Os lados do cronômetro vêm do snapshot do exercício dono da série (2 se unilateral). */
+private fun setTimerOf(session: SessionEntity, exercises: List<SessionExerciseWithSets>): com.loggym.domain.logic.SetTimer? {
+    val setId = session.setTimerSetId ?: return null
+    val startedAt = session.setTimerStartedAt ?: return null
+    val target = session.setTimerTargetSeconds ?: return null
+    val owner = exercises.firstOrNull { e -> e.sets.any { it.id == setId } } ?: return null
+    return com.loggym.domain.logic.SetTimer(setId, startedAt, target, if (owner.exercise.isUnilateral) 2 else 1)
+}
 
 private fun restTimerOf(session: SessionEntity): RestTimer? {
     val startedAt = session.restStartedAt ?: return null

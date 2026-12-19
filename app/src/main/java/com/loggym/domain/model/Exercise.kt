@@ -14,4 +14,6 @@ data class Exercise(
     /** RF-12: distingue exercícios personalizados dos nativos. */
     val isCustom: Boolean,
     val trackingType: TrackingType = TrackingType.WEIGHT_REPS,
+    /** S16: um lado por vez. */
+    val isUnilateral: Boolean = false,
 )

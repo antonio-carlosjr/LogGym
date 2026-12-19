@@ -100,6 +100,7 @@ class SessionRepositoryImpl @Inject constructor(
                 sourceWorkoutId = workout.workout.id,
                 workoutName = workout.workout.name,
                 startedAt = clock.instant(),
+                workoutColor = workout.workout.color,
             ),
         )
         workout.exercises
@@ -119,6 +120,7 @@ class SessionRepositoryImpl @Inject constructor(
                         restSeconds = prescription.restSeconds,
                         targetDurationSeconds = prescription.targetDurationSeconds,
                         trackingType = item.exercise.trackingType,
+                        isUnilateral = item.exercise.isUnilateral,
                     ),
                 )
                 val previous = if (prefillEnabled) sessionDao.getLastCompletedSets(item.exercise.id, item.exercise.trackingType)
@@ -248,6 +250,7 @@ class SessionRepositoryImpl @Inject constructor(
                     restSeconds = target.rest.seconds.toInt(),
                     targetDurationSeconds = target.durationSeconds,
                     trackingType = exercise.trackingType,
+                    isUnilateral = exercise.isUnilateral,
                 ),
             )
             val previous = if (prefillEnabled) {

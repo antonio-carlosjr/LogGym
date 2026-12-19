@@ -150,6 +150,45 @@ class BackupEngineTest {
         assertFalse(sessions.observeHistory().first().single().isPartial)
         assertNotNull(sessions.observeDraft().first())
     }
+    /**
+     * S16: backup v3 de catálogo v1 (sem colunas novas e sem os nativos de tempo) restaura; a sincronização
+     * insere Prancha/Prancha lateral e marca os nativos unilaterais.
+     */
+    @Test fun v3BackupWithLegacyCatalogRestoresAndReceivesNewNatives() = runBlocking {
+        fixture()
+        val t = exported(BackupMode.FULL)
+        val file = engine.file(t, "import")
+        val v4Columns = BackupColumns.all.values.flatten().filter { it.since == 4 }.map { it.name }.toSet()
+        val newNatives = com.loggym.data.seed.NativeExercises.all.filter { it.catalogVersion > 1 }.map { it.key }.toSet()
+        val lines = file.readText().trimEnd('\n').split('\n').mapNotNull { line ->
+            val obj = BackupFormat.json.parseToJsonElement(line).jsonObject
+            val type = obj.getValue("recordType").jsonPrimitive.content
+            if (type == "header" || type == "end") return@mapNotNull line
+            val data = obj.getValue("data").jsonObject
+            if (type == "exercises" && data["native_key"]?.let { it != JsonNull && it.jsonPrimitive.content in newNatives } == true) return@mapNotNull null
+            JsonObject(obj + ("data" to JsonObject(data - v4Columns))).toString()
+        }
+        val body = lines.dropLast(1).joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8)
+        val end = BackupFormat.json.parseToJsonElement(lines.last()).jsonObject
+        val counts = end.getValue("data").jsonObject.getValue("counts").jsonObject
+        val fixedCounts = JsonObject(counts + ("exercises" to JsonPrimitive(counts.getValue("exercises").jsonPrimitive.long - newNatives.size)))
+        val footer = JsonObject(end + ("data" to JsonObject(end.getValue("data").jsonObject + ("counts" to fixedCounts) + ("sha256" to JsonPrimitive(BackupFormat.sha(body))))))
+        file.writeBytes(rewriteBackupHeader(body + (footer.toString() + "\n").toByteArray(Charsets.UTF_8)) {
+            JsonObject(it + ("version" to JsonPrimitive(3)) + ("catalog" to JsonPrimitive(BackupFormat.catalogHash(1))))
+        })
+        summary(t)
+        assertTrue(engine.restore(t))
+        val natives = db.openHelper.readableDatabase.query("SELECT native_key, is_unilateral, tracking_type FROM exercises WHERE is_custom = 0").use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1) to c.getString(2)) }
+        }
+        com.loggym.data.seed.NativeExercises.all.forEach { native ->
+            assertEquals(native.key, (if (native.isUnilateral) 1 else 0) to native.trackingType.key, natives[native.key])
+        }
+        assertNotNull(sessions.observeDraft().first())
+        // E o backup seguinte, já no catálogo vigente, continua válido.
+        summary(exported(BackupMode.FULL))
+        Unit
+    }
     @Test fun withoutHistoryRemovesDestinationDraftAndHistoryButKeepsPlansAndPreferences() = runBlocking {
         fixture(); val t = exported(BackupMode.WITHOUT_HISTORY)
         assertEquals(0L, summary(t).sessions); assertFalse(summary(t).hasDraft); assertEquals(0L, summary(t).sets)
