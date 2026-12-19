@@ -39,6 +39,8 @@ A lista do Histórico era uma sequência de cartões com quatro linhas empilhada
    - O treino nunca fica sem séries: remover a última é recusado com orientação para excluir o treino. Exercício que fica sem séries sai do treino.
    - Exercícios não são adicionados nem reordenados (escopo escolhido pelo responsável: horários + séries).
 
+9. **Frequência nas Estatísticas (antecipação parcial da S16).** `ActivityStatistics` (puro) monta 17 semanas de segunda a domingo até a semana atual, a sequência de semanas com treino (a semana atual vazia não quebra) e a média de dias treinados nas 4 semanas completas anteriores. O cartão "Frequência" fica acima do Resumo; o TalkBack lê um resumo textual do mapa. Parcial conta presença e aparece com cor suave e contorno. Tocar numa célula ainda não abre o histórico (fica para a S16).
+
 ## Dados e compatibilidade
 
 - **Room v4:** `MIGRATION_3_4` acrescenta `sessions.is_partial INTEGER NOT NULL DEFAULT 0`. Os treinos existentes ficam completos. Sem fallback destrutivo.

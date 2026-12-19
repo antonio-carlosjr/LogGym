@@ -203,5 +203,6 @@ Primeira entrega do roadmap S15–S20, com implementação autorizada pelo respo
 - **Exclusão de treino** com confirmação.
 - **Detalhe resumido**, com séries em linhas compactas.
 - **Edição de treino concluído:** data, início/término e séries (editar, adicionar, remover).
+- **Frequência nas Estatísticas** (antecipado da S16): mapa das últimas 17 semanas (completo/parcial), dias na semana, semanas seguidas e média semanal das 4 semanas anteriores. Sem navegação a partir do mapa.
 - **Dados:** Room **v4** e backup público **v3**; arquivos v2 continuam importáveis.
 
