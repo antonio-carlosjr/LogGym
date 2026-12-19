@@ -116,7 +116,8 @@ fun HistoryDetailScreen(onBack: () -> Unit, onDeleted: () -> Unit = onBack, view
             state.session?.let { session ->
                 item(key = "header") { DetailHeader(session, editing, busy, viewModel::openTimes) }
                 items(session.exercises, key = { "exercise-${it.id}" }) { exercise ->
-                    ExerciseCard(exercise, editing, busy, onEditSet = { viewModel.openSet(it.id) }, onAddSet = { viewModel.addSet(exercise.id) })
+                    ExerciseCard(exercise, editing, busy, onEditSet = { viewModel.openSet(it.id) }, onAddSet = { viewModel.addSet(exercise.id) },
+                        onEditNote = { viewModel.openNote(exercise.id) })
                 }
             }
         }
@@ -125,6 +126,10 @@ fun HistoryDetailScreen(onBack: () -> Unit, onDeleted: () -> Unit = onBack, view
         if (confirmDelete) DeleteSessionDialog(session.startedAt, busy, viewModel::confirmDelete, viewModel::dismissDelete)
         when (val dialog = editDialog) {
             HistoryEditDialog.Times -> EditTimesDialog(session, busy, viewModel::saveTimes, viewModel::dismissEditDialog)
+            is HistoryEditDialog.Note -> session.exercises.firstOrNull { it.id == dialog.sessionExerciseId }?.let { exercise ->
+                com.loggym.ui.components.ExerciseNoteDialog(exercise.name, exercise.note, busy,
+                    onSave = { viewModel.saveNote(exercise.id, it) }, onDismiss = viewModel::dismissEditDialog)
+            }
             is HistoryEditDialog.EditSet -> {
                 val exercise = session.exercises.firstOrNull { e -> e.sets.any { it.id == dialog.setId } }
                 val set = exercise?.sets?.firstOrNull { it.id == dialog.setId }
@@ -171,21 +176,30 @@ private fun DetailHeader(session: Session, editing: Boolean, busy: Boolean, onEd
 }
 
 @Composable
-private fun ExerciseCard(exercise: SessionExercise, editing: Boolean, busy: Boolean, onEditSet: (SessionSet) -> Unit, onAddSet: () -> Unit) {
+private fun ExerciseCard(exercise: SessionExercise, editing: Boolean, busy: Boolean, onEditSet: (SessionSet) -> Unit, onAddSet: () -> Unit,
+    onEditNote: () -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth(), colors = LogGymCardDefaults.colors()) {
         Column(Modifier.padding(LogGymSpacing.medium), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.extraSmall)) {
             Text(exercise.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.session_prescription, exercise.target.summary(exercise.isUnilateral), com.loggym.ui.util.formatRest(exercise.target.rest.seconds)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            com.loggym.ui.components.ExerciseNoteText(exercise.note)
             Spacer(Modifier.height(LogGymSpacing.extraSmall))
             exercise.sets.forEachIndexed { index, set ->
                 HistorySetContent(index + 1, set, exercise.trackingType, unilateral = exercise.isUnilateral,
                     onClick = if (editing && !busy) ({ onEditSet(set) }) else null)
             }
-            if (editing) TextButton(onClick = onAddSet, enabled = !busy, modifier = Modifier.testTag("history-add-set-${exercise.id}")) {
-                Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(LogGymSpacing.extraSmall))
-                Text(stringResource(R.string.ui_adicionar_serie))
+            if (editing) Row {
+                TextButton(onClick = onAddSet, enabled = !busy, modifier = Modifier.testTag("history-add-set-${exercise.id}")) {
+                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(LogGymSpacing.extraSmall))
+                    Text(stringResource(R.string.ui_adicionar_serie))
+                }
+                TextButton(onClick = onEditNote, enabled = !busy, modifier = Modifier.testTag("history-note-${exercise.id}")) {
+                    Icon(Icons.Filled.Edit, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(LogGymSpacing.extraSmall))
+                    Text(stringResource(R.string.exercise_note_menu))
+                }
             }
         }
     }

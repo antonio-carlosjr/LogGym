@@ -1,6 +1,5 @@
 package com.loggym.ui.exercises
 
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -46,24 +45,36 @@ internal fun ExerciseEditorFields(editor: ExerciseDialog.Editor,
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(resources.getString(R.string.ui_tipo_de_registro_fixo_apos_criar), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TrackingType.entries.forEach { type ->
-            FilterChip(
-                selected = editor.trackingType == type,
-                enabled = editor.editingId == null,
-                onClick = { onChange { it.copy(trackingType = type) } },
-                label = { Text(if (type == TrackingType.TIME) resources.getString(R.string.ui_tempo_segundos) else resources.getString(R.string.ui_carga_e_repeticoes)) },
-            )
-        }
-        // S16: unilateral (um lado por vez) — o registro passa a ser por lado e o volume conta os dois.
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("exercise-unilateral"),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(resources.getString(R.string.exercise_unilateral), style = MaterialTheme.typography.bodyLarge)
-                Text(resources.getString(R.string.exercise_unilateral_hint), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // 0.6.1: tipo de registro e execução como chips, no mesmo padrão dos grupos musculares.
+        Text(resources.getString(R.string.ui_tipo_de_registro_fixo_apos_criar), style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TrackingType.entries.forEach { type ->
+                FilterChip(
+                    selected = editor.trackingType == type,
+                    enabled = editor.editingId == null,
+                    onClick = { onChange { it.copy(trackingType = type) } },
+                    label = { Text(if (type == TrackingType.TIME) resources.getString(R.string.ui_tempo_segundos) else resources.getString(R.string.ui_carga_e_repeticoes)) },
+                )
             }
-            Switch(editor.isUnilateral, { value -> onChange { it.copy(isUnilateral = value) } })
+        }
+        Text(resources.getString(R.string.exercise_execution), style = MaterialTheme.typography.labelLarge)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !editor.isUnilateral,
+                    onClick = { onChange { it.copy(isUnilateral = false) } },
+                    label = { Text(resources.getString(R.string.exercise_bilateral)) },
+                    modifier = Modifier.testTag("exercise-bilateral"),
+                )
+                FilterChip(
+                    selected = editor.isUnilateral,
+                    onClick = { onChange { it.copy(isUnilateral = true) } },
+                    label = { Text(resources.getString(R.string.exercise_unilateral)) },
+                    modifier = Modifier.testTag("exercise-unilateral"),
+                )
+            }
+            if (editor.isUnilateral) Text(resources.getString(R.string.exercise_unilateral_hint),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(resources.getString(R.string.ui_grupos_musculares_opcional), style = MaterialTheme.typography.labelLarge)
         FlowRow(

@@ -210,6 +210,12 @@ class SessionRepositoryImpl @Inject constructor(
     override suspend fun removeSet(setId: Long): Boolean = coordinator.write { sessionDao.deleteUncompletedSet(setId) > 0
     }
 
+    override suspend fun setExerciseNote(sessionExerciseId: Long, note: String?): Boolean = coordinator.write {
+        val cleaned = note?.trim()?.takeIf { it.isNotEmpty() }
+        require(cleaned == null || cleaned.length <= com.loggym.domain.model.InputRules.SESSION_NOTE_MAX_LENGTH)
+        sessionDao.setExerciseNote(sessionExerciseId, cleaned) > 0
+    }
+
     override suspend fun clearExerciseSets(sessionExerciseId: Long): Boolean = coordinator.write { database.withTransaction {
         if (sessionDao.countDraftExercise(sessionExerciseId) == 0) return@withTransaction false
         sessionDao.clearExerciseSets(sessionExerciseId)

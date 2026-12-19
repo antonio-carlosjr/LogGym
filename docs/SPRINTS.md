@@ -234,3 +234,12 @@ Feedback do Rhuan e do Henrique sobre a 0.5.0 (19/12/2026). Implementação auto
   - `lintDebug` sem avisos novos de código.
   - Pendentes: CI, homologação manual do responsável (cronômetro com tela bloqueada, TalkBack, modo escuro) e teste com o Rhuan.
 
+### 0.6.1 — patch da S16
+- A cor da divisão passa a valer também para os treinos já feitos (histórico, mapa e calendário).
+- Paleta com 16 cores, cor automática sem repetição entre divisões e tons do mapa mais fortes.
+- Legenda "menos / mais" removida do mapa.
+- Cadastro: "Execução: Bilateral / Unilateral" em chips; "Unilateral" discreto nas listagens de exercícios.
+- Marcar ou desmarcar unilateral num exercício recalcula o volume dos treinos já feitos.
+- Anotação por exercício no treino (menu ⋮ e edição do histórico), exibida no histórico e incluída no backup (v5; banco v6).
+- Versão 0.6.1 (versionCode 8). [Detalhes](decisoes/S16-treino-tempo-unilateral.md#ajustes-da-061-feedback-do-henrique-19122026).
+

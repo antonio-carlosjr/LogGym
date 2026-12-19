@@ -97,6 +97,7 @@ fun SessionScreen(
     val libraryFailed by viewModel.libraryFailed.collectAsStateWithLifecycle()
     val history by historyViewModel.uiState.collectAsStateWithLifecycle()
     var historyId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var noteId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -367,6 +368,7 @@ fun SessionScreen(
                                     },
                                     onClear = { viewModel.requestClearExercise(exercise.id) },
                                     onRemove = { viewModel.requestRemoveExercise(exercise.id) },
+                                    onNote = { focus.clearFocus(); keyboard?.hide(); noteId = exercise.id },
                                 ) {
                                     SetTilesRow(exercise, state.entries, state.busy, state.autoCompleting,
                                         onPrimary = { set ->
@@ -463,6 +465,12 @@ fun SessionScreen(
                     { applyDraft(exercise, set, SetDraft(entry.weight, entry.reps, entry.duration, false)); viewModel.startSetTimer(set.id); editingId = null }
                 } else null)
         }
+    }
+    noteId?.let { id ->
+        val exercise = state.session?.exercises?.firstOrNull { it.id == id }
+        if (exercise == null) noteId = null
+        else com.loggym.ui.components.ExerciseNoteDialog(exercise.name, exercise.note, state.busy,
+            onSave = { text -> viewModel.saveNote(id, text); noteId = null }, onDismiss = { noteId = null })
     }
     if (historyId != null && selectedHistory != null) {
         key(selectedHistory.id) { ExerciseHistorySheet(selectedHistory.name, history, closeHistory, historyViewModel::more, historyViewModel::retry) }

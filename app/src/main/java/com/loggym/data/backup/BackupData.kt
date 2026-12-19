@@ -71,6 +71,9 @@ internal object BackupData {
             require(keys.isEmpty() || keys.split(',').all { key -> MuscleGroup.fromKey(key) != null })
         }
         row.values["tracking_type"]?.let { TrackingType.valueOf(it.jsonPrimitive.content) }
+        if (row.table == "session_exercises") row.values["note"]?.takeIf { it != JsonNull }?.let {
+            require(it.jsonPrimitive.content.isNotBlank() && it.jsonPrimitive.content.length <= InputRules.SESSION_NOTE_MAX_LENGTH)
+        }
         row.values["user_note"]?.takeIf { it != JsonNull }?.let { require(it.jsonPrimitive.content.length <= InputRules.USER_NOTE_MAX_LENGTH) }
         db.execSQL("INSERT INTO `${row.table}` (${columns.joinToString { "`${it.name}`" }}) VALUES (${columns.joinToString { "?" }})", values.toTypedArray())
     }

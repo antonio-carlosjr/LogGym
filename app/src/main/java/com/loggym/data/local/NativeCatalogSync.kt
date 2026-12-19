@@ -9,7 +9,8 @@ import com.loggym.domain.logic.ExerciseNames
  * no `onCreate`). Idempotente; não toca em personalizados nem em observações do usuário:
  * - insere nativos que faltam (inclusive após restaurar backup de catálogo anterior), exceto quando o nome já é usado
  *   por um exercício personalizado — o nome do usuário prevalece e o nativo novo fica de fora;
- * - alinha "unilateral" dos nativos ao catálogo. O tipo de registro de um nativo existente nunca muda.
+ * - alinha "unilateral" dos nativos ao catálogo. O tipo de registro de um nativo existente nunca muda;
+ * - 0.6.1: treinos já feitos acompanham o "unilateral" do exercício de origem (volume e histórico).
  */
 object NativeCatalogSync {
     fun sync(db: SupportSQLiteDatabase) {
@@ -37,5 +38,12 @@ object NativeCatalogSync {
                 arrayOf<Any?>(if (native.isUnilateral) 1 else 0, native.key, if (native.isUnilateral) 1 else 0),
             )
         }
+        db.execSQL(
+            """
+            UPDATE session_exercises SET is_unilateral =
+                (SELECT e.is_unilateral FROM exercises e WHERE e.id = session_exercises.exercise_id)
+            WHERE is_unilateral <> (SELECT e.is_unilateral FROM exercises e WHERE e.id = session_exercises.exercise_id)
+            """.trimIndent(),
+        )
     }
 }

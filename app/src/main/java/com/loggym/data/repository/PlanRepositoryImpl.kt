@@ -88,7 +88,10 @@ class PlanRepositoryImpl @Inject constructor(
 
     override suspend fun setWorkoutColor(workoutId: Long, color: Int?) = coordinator.write {
         require(color == null || color in 0 until com.loggym.domain.model.WorkoutColors.COUNT)
-        planDao.setWorkoutColor(workoutId, color)
+        database.withTransaction {
+            planDao.setWorkoutColor(workoutId, color)
+            planDao.setSessionsWorkoutColor(workoutId, color)
+        }
     }
 
     override suspend fun deleteWorkout(workoutId: Long) = coordinator.write { planDao.deleteWorkout(workoutId)

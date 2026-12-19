@@ -102,10 +102,7 @@ internal fun PickExerciseDialog(
                         ListItem(
                             headlineContent = { Text(exercise.name) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            supportingContent = {
-                                val groups = exercise.muscleGroups.labels()
-                                if (groups.isNotEmpty()) Text(groups)
-                            },
+                            supportingContent = { ExerciseSubtitle(exercise) },
                             modifier = Modifier.clickable { onPick(exercise) },
                         )
                     }

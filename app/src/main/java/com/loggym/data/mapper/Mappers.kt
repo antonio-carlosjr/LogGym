@@ -80,7 +80,7 @@ fun com.loggym.data.local.dao.SessionHistoryRow.toSummary() = SessionSummary(
     exerciseCount = exerciseCount,
     completedSetCount = completedSets,
     volumeKg = volumeKg?.let { java.math.BigDecimal.valueOf(it).setScale(2, java.math.RoundingMode.HALF_UP).toDouble() },
-    workoutColor = com.loggym.domain.model.WorkoutColors.resolve(workoutColor, workoutName),
+    workoutColor = com.loggym.domain.model.WorkoutColors.resolve(workoutColor, workoutPosition, workoutName),
 )
 
 fun SessionWithExercises.toDomain() = Session(
@@ -106,6 +106,7 @@ internal fun SessionExerciseWithSets.toDomain() = SessionExercise(
     position = exercise.position,
     trackingType = exercise.trackingType,
     isUnilateral = exercise.isUnilateral,
+    note = exercise.note,
     target = exerciseTarget(exercise.targetSets, exercise.repMin, exercise.repMax, exercise.restSeconds, exercise.targetDurationSeconds),
     sets = sets.map { it.toDomain() }.sortedBy { it.position },
 )

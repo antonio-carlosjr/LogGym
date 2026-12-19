@@ -49,12 +49,13 @@ fun ExerciseHistorySheet(name: String, state: ExerciseHistoryUiState, onClose: (
                     item(key = "occurrence-${occurrence.id}") {
                         Text(occurrence.name, style = MaterialTheme.typography.titleMedium)
                         if (entry.occurrences.size > 1) Text(stringResource(R.string.exercise_history_occurrence, index + 1))
-                        Text(stringResource(R.string.session_prescription, occurrence.target.summary(), com.loggym.ui.util.formatRest(occurrence.target.rest.seconds)))
+                        Text(stringResource(R.string.session_prescription, occurrence.target.summary(occurrence.isUnilateral), com.loggym.ui.util.formatRest(occurrence.target.rest.seconds)))
                     }
                     // S15: séries em linhas compactas, no mesmo formato do detalhe do histórico.
                     item(key = "sets-${occurrence.id}") {
                         Column {
-                            occurrence.sets.forEachIndexed { number, set -> HistorySetContent(number + 1, set, occurrence.trackingType) }
+                            occurrence.sets.forEachIndexed { number, set -> HistorySetContent(number + 1, set, occurrence.trackingType, unilateral = occurrence.isUnilateral) }
+                            com.loggym.ui.components.ExerciseNoteText(occurrence.note)
                         }
                     }
                 }

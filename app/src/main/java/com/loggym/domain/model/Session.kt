@@ -42,8 +42,10 @@ data class SessionExercise(
     val target: ExerciseTarget,
     val sets: List<SessionSet>,
     val trackingType: TrackingType = target.trackingType,
-    /** S16: snapshot de "unilateral". */
+    /** S16: "unilateral" do exercício (0.6.1: acompanha o cadastro, inclusive em treinos já feitos). */
     val isUnilateral: Boolean = false,
+    /** 0.6.1: anotação do usuário sobre o exercício neste treino. */
+    val note: String? = null,
 ) {
     val completedSetCount: Int get() = sets.count { it.isCompleted }
     val isCompleted: Boolean get() = sets.isNotEmpty() && sets.all { it.isCompleted }

@@ -200,6 +200,7 @@ class HistoryViewModelTest {
         override suspend fun saveSetAndSetCompleted(setId: Long, values: SetValues, completed: Boolean) = Unit
         override suspend fun addSet(sessionExerciseId: Long) = Unit
         override suspend fun clearExerciseSets(sessionExerciseId: Long) = false
+        override suspend fun setExerciseNote(sessionExerciseId: Long, note: String?) = false
         override suspend fun reorderExercises(sessionId: Long, orderedSessionExerciseIds: List<Long>) = false
         override suspend fun addExerciseToSession(sessionId: Long, exerciseId: Long, target: ExerciseTarget): Long? = null
         override suspend fun updateExerciseTargetInDraft(sessionId: Long, exerciseId: Long, target: ExerciseTarget) = false
