@@ -51,6 +51,110 @@ class SessionRepositoryTest {
     }
     private suspend fun draft() = sessions.observeDraft().first()!!
 
+    @Test fun completingTheLastPendingSetDoesNotStartRest() = runBlocking {
+        val session = start()
+        val all = session.exercises.flatMap { e -> e.sets.map { e to it } }
+        all.dropLast(1).forEach { (exercise, set) ->
+            val values = if (exercise.trackingType == com.loggym.domain.model.TrackingType.TIME) SetValues(durationSeconds = 30)
+                else SetValues(10.0, 8)
+            sessions.saveSetAndSetCompleted(set.id, values, true)
+        }
+        if (all.size > 1) assertTrue(draft().restTimer != null)
+        val (lastExercise, lastSet) = all.last()
+        val lastValues = if (lastExercise.trackingType == com.loggym.domain.model.TrackingType.TIME) SetValues(durationSeconds = 30)
+            else SetValues(10.0, 8)
+        sessions.saveSetAndSetCompleted(lastSet.id, lastValues, true)
+        assertNull(draft().restTimer)
+        assertEquals(0, draft().pendingSetCount)
+    }
+
+    @Test fun setTimerCountsFromPreparationAndStopRecordsRealDurationThenRests() = runBlocking {
+        val session = start()
+        val weight = session.exercises[0].sets.first()
+        val timed = session.exercises[1].sets.first()
+        sessions.saveSetAndSetCompleted(weight.id, SetValues(10.0, 8), true)
+        assertTrue(draft().restTimer != null)
+        assertFalse(sessions.startSetTimer(weight.id))
+        assertTrue(sessions.startSetTimer(timed.id))
+        val timer = draft().setTimer!!
+        assertNull(draft().restTimer)
+        assertEquals(timed.id, timer.setId)
+        assertEquals(30, timer.targetSeconds)
+        assertEquals(clock.instant().plusSeconds(3), timer.startedAt)
+        clock.now = clock.now.plusSeconds(3 + 37)
+        sessions.stopSetTimer(session.id)
+        val after = draft()
+        assertNull(after.setTimer)
+        val recorded = after.exercises[1].sets.first()
+        assertTrue(recorded.isCompleted)
+        assertEquals(37, recorded.durationSeconds)
+        assertEquals(clock.instant().plusSeconds(60), after.restTimer!!.endsAt)
+    }
+
+    @Test fun cancelledOrPreparationOnlySetTimerRecordsNothing() = runBlocking {
+        val session = start()
+        val timed = session.exercises[1].sets.first()
+        assertTrue(sessions.startSetTimer(timed.id))
+        sessions.cancelSetTimer(session.id)
+        assertNull(draft().setTimer)
+        assertFalse(draft().exercises[1].sets.first().isCompleted)
+        assertTrue(sessions.startSetTimer(timed.id))
+        clock.now = clock.now.plusSeconds(2)
+        sessions.stopSetTimer(session.id)
+        assertNull(draft().setTimer)
+        assertFalse(draft().exercises[1].sets.first().isCompleted)
+        sessions.saveSetAndSetCompleted(session.exercises[0].sets.first().id, SetValues(10.0, 8), true)
+        assertTrue(sessions.startSetTimer(timed.id))
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(session.id, partial = true))
+        assertNull(db.sessionDao().getSessionEntity(session.id)!!.setTimerSetId)
+        assertNull(sessions.observeSession(session.id).first()!!.setTimer)
+    }
+
+    /** S16: unilateral — snapshot na sessão, volume por lado com paridade SQL × Kotlin e pré-preenchimento dos lados. */
+    @Test fun unilateralVolumeMatchesBetweenSqlAndKotlinAndPrefillKeepsSides() = runBlocking {
+        val uni = exercises.createCustom(ExerciseDraft("Remada unilateral", isUnilateral = true)) as SaveExerciseResult.Saved
+        plans.addExerciseToWorkout(workoutId, uni.exerciseId, ExerciseTarget.Repetitions(2, 10, 10, Duration.ofSeconds(30)))
+        val session = start()
+        val unilateral = session.exercises.single { it.name == "Remada unilateral" }
+        assertTrue(unilateral.isUnilateral)
+        assertFalse(session.exercises[0].isUnilateral)
+        sessions.saveSetAndSetCompleted(session.exercises[0].sets[0].id, SetValues(60.0, 10), true)
+        sessions.saveSetAndSetCompleted(unilateral.sets[0].id, SetValues(20.0, 10), true)
+        sessions.saveSetAndSetCompleted(unilateral.sets[1].id,
+            SetValues(20.0, 10, sidesSplit = true, weightKgRight = 20.0, repsRight = 8), true)
+        sessions.saveSetAndSetCompleted(session.exercises[1].sets[0].id, SetValues(weightKg = 20.0, durationSeconds = 45), true)
+        // Divisão em exercício bilateral é rejeitada.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { sessions.updateSetValues(session.exercises[0].sets[1].id, SetValues(10.0, 1, sidesSplit = true, weightKgRight = 1.0, repsRight = 1)) }
+        }
+        val kotlin = com.loggym.domain.logic.SessionMetrics.totalVolumeKg(draft())
+        assertEquals(600.0 + 400.0 + 360.0, kotlin!!, 0.0)
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(session.id, partial = true))
+        val row = sessions.observeHistory().first().single { it.id == session.id }
+        assertEquals(kotlin, row.volumeKg!!, 0.0)
+        val next = start()
+        val prefilled = next.exercises.single { it.name == "Remada unilateral" }.sets
+        assertEquals(listOf(false, true), prefilled.map { it.sidesSplit })
+        assertEquals(8, prefilled[1].repsRight)
+    }
+
+    /** S16: prancha lateral — esquerda, 5 s de troca, direita; Parar grava cada lado. */
+    @Test fun unilateralTimedSetRecordsEachSide() = runBlocking {
+        val side = exercises.createCustom(ExerciseDraft("Prancha lateral X", trackingType = TrackingType.TIME, isUnilateral = true)) as SaveExerciseResult.Saved
+        plans.addExerciseToWorkout(workoutId, side.exerciseId, ExerciseTarget.Timed(1, 30, Duration.ofSeconds(30)))
+        val session = start()
+        val set = session.exercises.single { it.name == "Prancha lateral X" }.sets.single()
+        assertTrue(sessions.startSetTimer(set.id))
+        assertEquals(2, draft().setTimer!!.sides)
+        clock.now = clock.now.plusSeconds(3 + 30 + 5 + 28)
+        sessions.stopSetTimer(session.id)
+        val recorded = draft().exercises.single { it.name == "Prancha lateral X" }.sets.single()
+        assertTrue(recorded.isCompleted)
+        assertTrue(recorded.sidesSplit)
+        assertEquals(30, recorded.durationSeconds)
+        assertEquals(28, recorded.durationSecondsRight)
+    }
+
     @Test fun mixedSessionFinishesAndPrefillsOnlyCompletedValues() = runBlocking {
         val before = start()
         val weight = before.exercises[0].sets.first()

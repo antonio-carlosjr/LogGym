@@ -9,12 +9,17 @@ data class RestTimerKey(
     val endsAtMillis: Long,
 )
 
+/** S16: o mesmo pipeline (alarme exato, serviço, som, notificação) atende descanso e cronômetro de série de tempo. */
+enum class TimerKind { REST, SET }
+
 data class ActiveRestTimer(
     val sessionId: Long,
     val workoutName: String,
     val exerciseName: String?,
     val startedAtMillis: Long,
+    /** Para [TimerKind.SET]: instante em que a meta é atingida (o extra continua só no app). */
     val endsAtMillis: Long,
+    val kind: TimerKind = TimerKind.REST,
 ) {
     val key: RestTimerKey get() = RestTimerKey(sessionId, endsAtMillis)
 }
@@ -31,12 +36,15 @@ interface RestTimerController {
         workoutName: String,
         exerciseName: String?,
         restTimer: RestTimer,
+        kind: TimerKind = TimerKind.REST,
     )
 
     fun onRestObserved(
         sessionId: Long,
         workoutName: String,
         restTimer: RestTimer?,
+        kind: TimerKind = TimerKind.REST,
+        exerciseName: String? = null,
     )
 
     fun onRestCleared(sessionId: Long? = null)
@@ -57,8 +65,8 @@ interface RestTimerController {
 object NoOpRestTimerController : RestTimerController {
     override val activeRest: StateFlow<ActiveRestTimer?> = MutableStateFlow(null)
 
-    override fun onRestStarted(sessionId: Long, workoutName: String, exerciseName: String?, restTimer: RestTimer) = Unit
-    override fun onRestObserved(sessionId: Long, workoutName: String, restTimer: RestTimer?) = Unit
+    override fun onRestStarted(sessionId: Long, workoutName: String, exerciseName: String?, restTimer: RestTimer, kind: TimerKind) = Unit
+    override fun onRestObserved(sessionId: Long, workoutName: String, restTimer: RestTimer?, kind: TimerKind, exerciseName: String?) = Unit
     override fun onRestCleared(sessionId: Long?) = Unit
     override fun onSessionScreenVisibilityChanged(visible: Boolean) = Unit
     override fun onTimerDue(sessionId: Long, endsAtMillis: Long) = Unit

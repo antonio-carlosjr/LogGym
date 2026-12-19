@@ -5,7 +5,9 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 
 /** Célula do mapa de frequência; [status] nulo = sem treino, [future] = dia ainda não chegou. */
-data class ActivityCell(val date: LocalDate, val status: TrainingDayStatus?, val future: Boolean)
+data class ActivityCell(val date: LocalDate, val status: TrainingDayStatus?, val future: Boolean,
+    /** S16: divisão principal e intensidade do dia (nulo sem treino). */
+    val day: TrainingDay? = null)
 
 /** Resumo de frequência exibido nas Estatísticas. */
 data class ActivitySummary(
@@ -17,6 +19,8 @@ data class ActivitySummary(
     /** Dias treinados por semana nas [AVERAGE_WEEKS] semanas completas anteriores à atual. */
     val averageDaysPerWeek: Double,
     val trainedDaysInGrid: Int,
+    /** S16: divisões presentes no mapa (cor e nome), da mais frequente para a menos. */
+    val workouts: List<Pair<Int, String>> = emptyList(),
 )
 
 /** Regras puras de frequência sobre os dias treinados (já agrupados no fuso local por [TrainingDays]). */
@@ -26,14 +30,18 @@ object ActivityStatistics {
 
     fun weekStart(day: LocalDate): LocalDate = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
-    fun summary(days: Map<LocalDate, TrainingDayStatus>, today: LocalDate, gridWeeks: Int = GRID_WEEKS): ActivitySummary {
+    /** Primeiro dia exibido no mapa (segunda-feira da semana mais antiga). */
+    fun gridStart(today: LocalDate, gridWeeks: Int = GRID_WEEKS): LocalDate = weekStart(today).minusWeeks((gridWeeks - 1).toLong())
+
+    fun summary(days: Map<LocalDate, TrainingDayStatus>, today: LocalDate, gridWeeks: Int = GRID_WEEKS,
+        details: Map<LocalDate, TrainingDay> = emptyMap()): ActivitySummary {
         val currentWeek = weekStart(today)
-        val firstWeek = currentWeek.minusWeeks((gridWeeks - 1).toLong())
+        val firstWeek = gridStart(today, gridWeeks)
         val weeks = (0 until gridWeeks).map { w ->
             val start = firstWeek.plusWeeks(w.toLong())
             (0 until 7).map { d ->
                 val date = start.plusDays(d.toLong())
-                ActivityCell(date, days[date], date.isAfter(today))
+                ActivityCell(date, days[date], date.isAfter(today), details[date]?.takeIf { days[date] != null })
             }
         }
         val trainedWeeks = days.keys.filter { !it.isAfter(today) }.map(::weekStart).toSet()
@@ -48,6 +56,8 @@ object ActivityStatistics {
             weekStreak = streak,
             averageDaysPerWeek = averageDays.toDouble() / AVERAGE_WEEKS,
             trainedDaysInGrid = weeks.sumOf { week -> week.count { it.status != null } },
+            workouts = weeks.flatten().mapNotNull { it.day }.groupBy { it.color to it.workoutName.trim() }
+                .entries.sortedByDescending { it.value.size }.map { it.key }.distinctBy { it.second.lowercase() },
         )
     }
 }

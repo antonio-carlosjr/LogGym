@@ -38,4 +38,6 @@ data class SessionExerciseEntity(
     @ColumnInfo(name = "target_duration_seconds") val targetDurationSeconds: Int? = null,
     @ColumnInfo(name = "rest_seconds") val restSeconds: Int,
     @ColumnInfo(name = "tracking_type", defaultValue = "'WEIGHT_REPS'") val trackingType: TrackingType = TrackingType.WEIGHT_REPS,
+    /** S16: snapshot de "unilateral" no momento da sessão. */
+    @ColumnInfo(name = "is_unilateral", defaultValue = "0") val isUnilateral: Boolean = false,
 )

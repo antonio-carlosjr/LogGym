@@ -112,6 +112,8 @@ class BackupEngine @Inject constructor(
                         BackupFormat.read(input, header = {}, row = { BackupData.insert(db, it) })
                     }
                     BackupData.restoreFloors(db, imported.floors, previous)
+                    // S16: backup de catálogo anterior recebe os nativos/metadados vigentes dentro da mesma transação.
+                    com.loggym.data.local.NativeCatalogSync.sync(db)
                     db.execSQL("INSERT INTO restore_journal(id,operation_id,undo_sha256,phase,protocol_version) VALUES (1,?,?,?,1)",
                         arrayOf(token, undoHash, "APPLYING"))
                     imported

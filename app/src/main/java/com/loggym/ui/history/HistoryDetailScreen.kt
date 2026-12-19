@@ -129,7 +129,7 @@ fun HistoryDetailScreen(onBack: () -> Unit, onDeleted: () -> Unit = onBack, view
                 val exercise = session.exercises.firstOrNull { e -> e.sets.any { it.id == dialog.setId } }
                 val set = exercise?.sets?.firstOrNull { it.id == dialog.setId }
                 if (exercise != null && set != null) EditSetSheet(exercise, set, exercise.sets.indexOf(set) + 1, dialog.error, busy,
-                    onSave = { w, r, d -> viewModel.saveSet(set.id, w, r, d) }, onRemove = { viewModel.removeSet(set.id) },
+                    onSave = { entry -> viewModel.saveSet(set.id, entry) }, onRemove = { viewModel.removeSet(set.id) },
                     onDismiss = viewModel::dismissEditDialog)
             }
             null -> Unit
@@ -175,11 +175,11 @@ private fun ExerciseCard(exercise: SessionExercise, editing: Boolean, busy: Bool
     OutlinedCard(Modifier.fillMaxWidth(), colors = LogGymCardDefaults.colors()) {
         Column(Modifier.padding(LogGymSpacing.medium), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.extraSmall)) {
             Text(exercise.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.session_prescription, exercise.target.summary(), com.loggym.ui.util.formatRest(exercise.target.rest.seconds)),
+            Text(stringResource(R.string.session_prescription, exercise.target.summary(exercise.isUnilateral), com.loggym.ui.util.formatRest(exercise.target.rest.seconds)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(LogGymSpacing.extraSmall))
             exercise.sets.forEachIndexed { index, set ->
-                HistorySetContent(index + 1, set, exercise.trackingType,
+                HistorySetContent(index + 1, set, exercise.trackingType, unilateral = exercise.isUnilateral,
                     onClick = if (editing && !busy) ({ onEditSet(set) }) else null)
             }
             if (editing) TextButton(onClick = onAddSet, enabled = !busy, modifier = Modifier.testTag("history-add-set-${exercise.id}")) {
@@ -286,23 +286,48 @@ private fun PickerRow(label: String, value: String, tag: String, onClick: () -> 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditSetSheet(exercise: SessionExercise, set: SessionSet, number: Int, error: Int?, busy: Boolean,
-    onSave: (String, String, String) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    onSave: (com.loggym.ui.session.SetEntry) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
     val timed = exercise.trackingType == TrackingType.TIME
-    var weight by remember(set.id) { mutableStateOf(set.weightKg?.let(WeightFormat::format).orEmpty()) }
-    var reps by remember(set.id) { mutableStateOf(set.reps?.toString().orEmpty()) }
-    var duration by remember(set.id) { mutableStateOf(set.durationSeconds?.toString().orEmpty()) }
+    val initial = remember(set.id) { com.loggym.ui.session.SetEntry.from(set) }
+    var weight by remember(set.id) { mutableStateOf(initial.weight) }
+    var reps by remember(set.id) { mutableStateOf(initial.reps) }
+    var duration by remember(set.id) { mutableStateOf(initial.duration) }
+    var split by remember(set.id) { mutableStateOf(exercise.isUnilateral && initial.sidesSplit) }
+    var weightRight by remember(set.id) { mutableStateOf(initial.weightRight) }
+    var repsRight by remember(set.id) { mutableStateOf(initial.repsRight) }
+    var durationRight by remember(set.id) { mutableStateOf(initial.durationRight) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.testTag("history-set-editor-${set.id}")) {
         Column(Modifier.fillMaxWidth().padding(horizontal = LogGymSpacing.screen).padding(bottom = LogGymSpacing.screen),
             verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
             Text(stringResource(R.string.history_edit_set_title, number, exercise.name), Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium)
+            if (exercise.isUnilateral) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.set_sides_split), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(split, { value ->
+                    if (value && !split) { weightRight = weight; repsRight = reps; durationRight = duration }
+                    split = value
+                }, modifier = Modifier.testTag("history-set-split"))
+            }
+            if (split) Text(stringResource(R.string.set_sheet_reps_left), style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
                 if (timed) {
                     LabeledField(stringResource(R.string.history_edit_duration_label), duration, { duration = it }, KeyboardType.Number, error != null, Modifier.weight(1f))
+                    LabeledField(stringResource(R.string.history_edit_weight_label), weight, { weight = it }, KeyboardType.Decimal, error != null, Modifier.weight(1f))
                 } else {
                     LabeledField(stringResource(R.string.history_edit_weight_label), weight, { weight = it }, KeyboardType.Decimal, error != null, Modifier.weight(1f))
                     LabeledField(stringResource(R.string.history_edit_reps_label), reps, { reps = it }, KeyboardType.Number, error != null, Modifier.weight(1f))
+                }
+            }
+            if (split) {
+                Text(stringResource(R.string.set_sheet_reps_right), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
+                    if (timed) {
+                        LabeledField(stringResource(R.string.history_edit_duration_label), durationRight, { durationRight = it }, KeyboardType.Number, error != null, Modifier.weight(1f))
+                    } else {
+                        LabeledField(stringResource(R.string.history_edit_weight_label), weightRight, { weightRight = it }, KeyboardType.Decimal, error != null, Modifier.weight(1f))
+                        LabeledField(stringResource(R.string.history_edit_reps_label), repsRight, { repsRight = it }, KeyboardType.Number, error != null, Modifier.weight(1f))
+                    }
                 }
             }
             error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -311,7 +336,8 @@ private fun EditSetSheet(exercise: SessionExercise, set: SessionSet, number: Int
                     Text(stringResource(R.string.history_edit_remove_set), color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = { onSave(weight, reps, duration) }, enabled = !busy, modifier = Modifier.testTag("history-set-save")) {
+                Button(onClick = { onSave(com.loggym.ui.session.SetEntry(weight, reps, duration, split,
+                    if (split && !timed) weightRight else "", if (split) repsRight else "", if (split) durationRight else "")) }, enabled = !busy, modifier = Modifier.testTag("history-set-save")) {
                     Text(stringResource(R.string.ui_salvar))
                 }
             }

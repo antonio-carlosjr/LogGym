@@ -27,7 +27,8 @@ interface ExerciseDao {
     /** O filtro `is_custom = 1` impede a edição de nativos (RF-18). */
     @Query(
         """
-        UPDATE exercises SET name = :name, muscle_groups = :muscleGroups, description = :description
+        UPDATE exercises SET name = :name, muscle_groups = :muscleGroups, description = :description,
+            is_unilateral = :isUnilateral
         WHERE id = :exerciseId AND is_custom = 1
         """,
     )
@@ -36,6 +37,7 @@ interface ExerciseDao {
         name: String,
         muscleGroups: Set<MuscleGroup>,
         description: String?,
+        isUnilateral: Boolean,
     ): Int
 
     /** RF-133: a observação é do usuário, então vale também para nativos. */

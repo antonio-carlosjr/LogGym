@@ -33,6 +33,11 @@ data class SetEntry(
     val weight: String = "",
     val reps: String = "",
     val duration: String = "",
+    /** S16 (unilateral): com divisão, os campos acima são a esquerda e estes a direita. */
+    val sidesSplit: Boolean = false,
+    val weightRight: String = "",
+    val repsRight: String = "",
+    val durationRight: String = "",
     val revision: Long = 0,
     val savedRevision: Long = 0,
     val error: Int? = null,
@@ -45,17 +50,23 @@ data class SetEntry(
                 throw SetInputException(if (positive) R.string.invalid_seconds else R.string.invalid_reps)
             }
         }
-        return if (type == TrackingType.TIME) SetValues(durationSeconds = integer(duration, true)) else {
-            val kg = if (weight.isBlank()) null else requireNotNull(WeightFormat.parse(weight)?.takeIf { it.isFinite() }) {
-                throw SetInputException(R.string.invalid_weight)
-            }
-            SetValues(kg, integer(reps, false))
+        fun kg(text: String) = if (text.isBlank()) null else requireNotNull(WeightFormat.parse(text)?.takeIf { it.isFinite() }) {
+            throw SetInputException(R.string.invalid_weight)
         }
+        // S16: carga opcional também em séries de tempo (referência, fora do volume).
+        val base = if (type == TrackingType.TIME) SetValues(kg(weight), durationSeconds = integer(duration, true))
+            else SetValues(kg(weight), integer(reps, false))
+        if (!sidesSplit) return base
+        return if (type == TrackingType.TIME) base.copy(sidesSplit = true, weightKgRight = kg(weightRight), durationSecondsRight = integer(durationRight, true))
+            else base.copy(sidesSplit = true, weightKgRight = kg(weightRight), repsRight = integer(repsRight, false))
     }
     companion object {
         fun from(set: SessionSet) = SetEntry(
             weight = set.weightKg?.let(WeightFormat::format).orEmpty(),
             reps = set.reps?.toString().orEmpty(), duration = set.durationSeconds?.toString().orEmpty(),
+            sidesSplit = set.sidesSplit,
+            weightRight = set.weightKgRight?.let(WeightFormat::format).orEmpty(),
+            repsRight = set.repsRight?.toString().orEmpty(), durationRight = set.durationSecondsRight?.toString().orEmpty(),
         )
     }
 }
@@ -98,7 +109,17 @@ data class SessionUiState(
     val autoCompleting: Set<Long> = emptySet(),
     /** S15: escolha do diálogo de finalização; vale somente para esta finalização. */
     val finishAsPartial: Boolean = false,
+    /** S16: a última série acabou de ser concluída — comemoração (confete + som) e pergunta se deseja finalizar. */
+    val celebrate: Boolean = false,
+    /** S16: fase do cronômetro da série de tempo em andamento (recalculada a cada tick a partir dos instantes). */
+    val setTimerPhase: com.loggym.domain.logic.SetTimer.Phase? = null,
+    /** S16: id do treino finalizado, para o resumo na Home. */
+    val finishedSessionId: Long? = null,
 ) {
+    /** S16: todas as séries concluídas e completas — o próximo passo natural é finalizar. */
+    val allDone: Boolean get() = session?.let { s ->
+        s.completedSetCount > 0 && s.pendingSetCount == 0 && incompleteCount == 0
+    } == true
     val dirty: Boolean get() = entries.values.any { it.dirty }
     val incompleteCount: Int get() = session?.exercises?.sumOf { exercise ->
         exercise.sets.count { set -> set.isCompleted &&
@@ -117,10 +138,30 @@ class SessionViewModel @Inject constructor(
     private val exerciseRepository: ExerciseRepository? = null,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     private val restTimerController: RestTimerController = NoOpRestTimerController,
+    private val soundPlayer: com.loggym.domain.rest.RestSoundPlayer = com.loggym.domain.rest.NoOpRestSoundPlayer,
 ) : ViewModel() {
     private val persistenceContext = persistence.context()
 
     private val state = MutableStateFlow(SessionUiState())
+
+    init {
+        // S16: comemora só na transição "faltava algo" → "tudo concluído" dentro do mesmo treino, venha ela da
+        // atualização otimista ou do repositório; reabrir um treino já completo não comemora.
+        viewModelScope.launch {
+            var previous: Pair<Long?, Boolean>? = null
+            state.map { it.session?.id to it.allDone }.distinctUntilChanged().collect { current ->
+                val (id, done) = current
+                val before = previous
+                previous = current
+                if (id != null && done && before != null && before.first == id && !before.second && !state.value.exitReady) {
+                    state.update { it.copy(celebrate = true) }
+                    soundPlayer.playWorkoutComplete()
+                } else if (!done && state.value.celebrate) {
+                    state.update { it.copy(celebrate = false) }
+                }
+            }
+        }
+    }
     val uiState: StateFlow<SessionUiState> = state.asStateFlow()
     private val mutex = Mutex()
     private val timerMutex = Mutex()
@@ -295,7 +336,9 @@ class SessionViewModel @Inject constructor(
                     acknowledge(id, revision)
                     state.update { current -> current.copy(session = current.session?.copy(exercises = current.session.exercises.map { ex ->
                         ex.copy(sets = ex.sets.map { item -> if (item.id != id) item else item.copy(
-                            weightKg = values.weightKg, reps = values.reps, durationSeconds = values.durationSeconds, isCompleted = true) })
+                            weightKg = values.weightKg, reps = values.reps, durationSeconds = values.durationSeconds,
+                sidesSplit = values.sidesSplit, weightKgRight = values.weightKgRight, repsRight = values.repsRight,
+                durationSecondsRight = values.durationSecondsRight, isCompleted = true) })
                     })) }
                 }
             } catch (error: Exception) {
@@ -359,6 +402,7 @@ class SessionViewModel @Inject constructor(
                 state.update { it.copy(isLoading = false, error = R.string.session_open_error) }
             }.collect { session ->
                 val previousRestTimer = state.value.session?.restTimer
+                val previousSetTimer = state.value.session?.setTimer
                 state.update { current ->
                     val entries = session?.exercises?.flatMap { it.sets }?.associate { set ->
                         set.id to (current.entries[set.id] ?: SetEntry.from(set))
@@ -366,7 +410,7 @@ class SessionViewModel @Inject constructor(
                     current.copy(isLoading = false, session = session, entries = entries)
                 }
                 syncDraftTimer(session)
-                if (screenActive && previousRestTimer != session?.restTimer) {
+                if (screenActive && (previousRestTimer != session?.restTimer || previousSetTimer != session?.setTimer)) {
                     restartTicker()
                 } else {
                     tick()
@@ -472,7 +516,15 @@ class SessionViewModel @Inject constructor(
         val session = state.value.session
         var promptNotifications = false
         if (session != null) {
-            restTimerController.onRestObserved(session.id, session.workoutName, session.restTimer)
+            val setTimer = session.setTimer
+            if (setTimer != null) {
+                // S16: o cronômetro de série usa o mesmo pipeline (alarme/serviço/som) com término na meta.
+                restTimerController.onRestObserved(session.id, session.workoutName,
+                    RestTimer(setTimer.startedAt, setTimer.targetReachedAt), com.loggym.domain.rest.TimerKind.SET,
+                    session.exercises.firstOrNull { e -> e.sets.any { it.id == setTimer.setId } }?.name)
+            } else {
+                restTimerController.onRestObserved(session.id, session.workoutName, session.restTimer)
+            }
             val hasActiveRest = session.restTimer?.let {
                 RestTimer.remainingMillis(it.endsAt.toEpochMilli(), nowMillis) > 0L
             } == true
@@ -499,15 +551,17 @@ class SessionViewModel @Inject constructor(
         state.update {
             it.copy(
                 remainingSeconds = seconds,
+                setTimerPhase = session?.setTimer?.phase(java.time.Instant.ofEpochMilli(nowMillis)),
                 elapsedSeconds = elapsed,
                 requestNotificationPermission = it.requestNotificationPermission || promptNotifications,
             )
         }
-        return computeNextTickDelayMillis(
+        val setTimerDelay = session?.setTimer?.nextTickDelayMillis(java.time.Instant.ofEpochMilli(nowMillis))
+        return listOfNotNull(computeNextTickDelayMillis(
             restEndsAtMillis = visibleTimerEndsAt,
             activeTimerRecord = activeTimerRecord,
             nowMillis = nowMillis,
-        )
+        ), setTimerDelay).min().coerceAtLeast(MIN_TICK_DELAY_MILLIS)
     }
 
     private fun computeNextTickDelayMillis(
@@ -626,6 +680,8 @@ class SessionViewModel @Inject constructor(
         state.update { current -> current.copy(session = current.session?.copy(exercises = current.session.exercises.map { ex ->
             ex.copy(sets = ex.sets.map { item -> if (item.id != id) item else item.copy(
                 weightKg = values.weightKg, reps = values.reps, durationSeconds = values.durationSeconds,
+                sidesSplit = values.sidesSplit, weightKgRight = values.weightKgRight, repsRight = values.repsRight,
+                durationSecondsRight = values.durationSecondsRight,
                 isCompleted = !set.isCompleted,
             ) })
         }), message = if (!set.isCompleted && values.isIncomplete(exercise.trackingType))
@@ -801,13 +857,28 @@ class SessionViewModel @Inject constructor(
         when (repository.finishSession(id, partial = state.value.finishAsPartial)) {
             FinishSessionResult.Finished -> {
                 clearDraftTimer(id)
-                state.update { it.copy(exitReady = true, exitOutcome = SessionExitOutcome.FINISHED, dialog = null) }
+                state.update { it.copy(exitReady = true, exitOutcome = SessionExitOutcome.FINISHED, dialog = null, finishedSessionId = id, celebrate = false) }
             }
             FinishSessionResult.NoCompletedSets -> state.update { it.copy(message = R.string.session_mark_one, dialog = null) }
             FinishSessionResult.NotADraft -> error("O treino não está mais em andamento.")
         }
     }
     fun confirmFinish() = operation { cancelDebounces(); finish() }
+    /** S16: toque numa série de tempo pendente inicia o cronômetro (salva antes o que estiver digitado). */
+    fun startSetTimer(setId: Long) = operation {
+        cancelDebounces()
+        if (!flush()) return@operation
+        repository.startSetTimer(setId)
+    }
+    fun stopSetTimer() = operation {
+        val session = state.value.session ?: return@operation
+        repository.stopSetTimer(session.id)
+    }
+    fun cancelSetTimer() = operation {
+        val session = state.value.session ?: return@operation
+        repository.cancelSetTimer(session.id)
+    }
+    fun dismissCelebration() { state.update { it.copy(celebrate = false) } }
     fun setFinishAsPartial(partial: Boolean) { if (!state.value.busy) state.update { it.copy(finishAsPartial = partial) } }
     fun requestDiscard() { if (!state.value.busy) state.update { it.copy(dialog = SessionDialog.DISCARD) } }
     fun dismissDialog() {

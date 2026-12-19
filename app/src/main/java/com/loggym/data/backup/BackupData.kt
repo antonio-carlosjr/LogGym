@@ -55,7 +55,10 @@ internal object BackupData {
         listOf("target_sets", "rep_max", "target_duration_seconds", "duration_seconds").forEach { key ->
             require(long(key) == null || long(key)!! in 1..Int.MAX_VALUE.toLong())
         }
-        listOf("is_active", "is_custom", "is_completed", "is_partial").forEach { key -> require(long(key) == null || long(key)!! in 0L..1L) }
+        listOf("is_active", "is_custom", "is_completed", "is_partial", "is_unilateral", "sides_split").forEach { key -> require(long(key) == null || long(key)!! in 0L..1L) }
+        require(long("reps_right") == null || long("reps_right")!! in 0..Int.MAX_VALUE.toLong())
+        listOf("duration_seconds_right", "set_timer_target_seconds").forEach { key -> require(long(key) == null || long(key)!! in 1..Int.MAX_VALUE.toLong()) }
+        listOf("color", "workout_color").forEach { key -> require(long(key) == null || long(key)!! in 0L until com.loggym.domain.model.WorkoutColors.COUNT.toLong()) }
         listOf("plan_id", "workout_id", "exercise_id", "session_id", "session_exercise_id", "source_plan_id", "source_workout_id").forEach { key ->
             require(long(key) == null || long(key)!! > 0)
         }
@@ -92,19 +95,25 @@ internal object BackupData {
         }
         db.execSQL("CREATE TEMP TABLE validation_names (name TEXT PRIMARY KEY NOT NULL)")
         val found = mutableSetOf<String>()
+        // S16: o arquivo traz o catálogo da sua versão; nativos posteriores podem faltar (são inseridos pela sincronização
+        // após a restauração) e um nativo novo pode não existir quando o usuário já usava o mesmo nome num personalizado.
+        val catalogVersion = requireNotNull(BackupFormat.catalogVersionOf(header.catalog))
+        val required = NativeExercises.all.filter { it.catalogVersion == 1 }.map { it.key }.toSet()
         db.query("SELECT * FROM exercises").use { c -> while(c.moveToNext()) {
             db.execSQL("INSERT INTO validation_names(name) VALUES (?)", arrayOf(ExerciseNames.comparisonKey(c.text("name"))))
             if(c.number("is_custom") == 0L) {
-                val key=c.optionalText("native_key"); val native=NativeExercises.all.firstOrNull { it.key == key }
+                val key=c.optionalText("native_key"); val native=NativeExercises.all.firstOrNull { it.key == key && it.catalogVersion <= catalogVersion }
                 require(native != null && found.add(native.key)) { "Catálogo nativo incompatível" }
-                require(c.text("name")==native.name && c.optionalText("description")==native.description && c.text("muscle_groups")==Converters.encodeMuscleGroups(native.muscleGroups) && c.text("tracking_type")==TrackingType.WEIGHT_REPS.key)
+                require(c.text("name")==native.name && c.optionalText("description")==native.description && c.text("muscle_groups")==Converters.encodeMuscleGroups(native.muscleGroups) && c.text("tracking_type")==native.trackingType.key)
             } else require(c.optionalText("native_key")==null)
         } }
-        require(found == NativeExercises.all.map { it.key }.toSet())
+        require(found.containsAll(required)) { "Catálogo nativo incompatível" }
         db.query("SELECT we.*, e.tracking_type FROM workout_exercises we JOIN exercises e ON e.id=we.exercise_id").use { c -> while(c.moveToNext()) target(c) }
         db.query("SELECT * FROM session_exercises").use { c -> while(c.moveToNext()) target(c) }
-        db.query("SELECT ss.*, e.tracking_type FROM session_sets ss JOIN session_exercises e ON e.id=ss.session_exercise_id").use { c -> while(c.moveToNext()) {
-            SetValues(c.optionalDouble("weight_kg"),c.optionalNumber("reps")?.toInt(),c.optionalNumber("duration_seconds")?.toInt()).validate(TrackingType.valueOf(c.text("tracking_type")))
+        db.query("SELECT ss.*, e.tracking_type, e.is_unilateral FROM session_sets ss JOIN session_exercises e ON e.id=ss.session_exercise_id").use { c -> while(c.moveToNext()) {
+            SetValues(c.optionalDouble("weight_kg"),c.optionalNumber("reps")?.toInt(),c.optionalNumber("duration_seconds")?.toInt(),
+                c.number("sides_split")==1L,c.optionalDouble("weight_kg_right"),c.optionalNumber("reps_right")?.toInt(),c.optionalNumber("duration_seconds_right")?.toInt())
+                .validate(TrackingType.valueOf(c.text("tracking_type")), c.number("is_unilateral")==1L)
         } }
         val references = mapOf("exercises" to "SELECT MAX(exercise_id) FROM session_exercises", "plans" to "SELECT MAX(source_plan_id) FROM sessions", "workouts" to "SELECT MAX(source_workout_id) FROM sessions")
         for(table in BackupFormat.tables) {

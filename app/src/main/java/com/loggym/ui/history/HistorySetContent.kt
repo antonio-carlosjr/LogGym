@@ -25,17 +25,22 @@ import com.loggym.ui.util.historySetValue
  * mantendo a distinção entre valor ausente e zero.
  */
 @Composable
-internal fun HistorySetContent(number: Int, set: SessionSet, type: TrackingType, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+internal fun HistorySetContent(number: Int, set: SessionSet, type: TrackingType, modifier: Modifier = Modifier,
+    unilateral: Boolean = false, onClick: (() -> Unit)? = null) {
     val description = buildList {
         add(stringResource(R.string.set_number, number))
         if (type == TrackingType.TIME) {
             add(if (set.durationSeconds == null) stringResource(R.string.history_set_duration_missing)
                 else stringResource(R.string.history_set_duration, set.durationSeconds.toString()))
+            if (set.sidesSplit) add(stringResource(R.string.history_set_right, historySetValue(set, type, unilateral).substringAfter(" · D ")))
+        } else if (set.sidesSplit) {
+            add(stringResource(R.string.history_set_sides, historySetValue(set, type, unilateral)))
         } else {
             add(if (set.weightKg == null) stringResource(R.string.history_set_weight_missing)
                 else stringResource(R.string.history_set_weight, WeightFormat.format(set.weightKg)))
             add(if (set.reps == null) stringResource(R.string.history_set_reps_missing)
                 else stringResource(R.string.history_set_reps, set.reps.toString()))
+            if (unilateral) add(stringResource(R.string.history_set_per_side))
         }
     }.joinToString(", ")
     val editLabel = stringResource(R.string.history_edit_set)
@@ -51,7 +56,7 @@ internal fun HistorySetContent(number: Int, set: SessionSet, type: TrackingType,
     ) {
         Text(number.toString(), Modifier.width(28.dp), style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(historySetValue(set.weightKg, set.reps, set.durationSeconds, type), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text(historySetValue(set, type, unilateral), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         if (onClick != null) Icon(Icons.Filled.Edit, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

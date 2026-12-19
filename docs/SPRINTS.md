@@ -206,3 +206,31 @@ Primeira entrega do roadmap S15–S20, com implementação autorizada pelo respo
 - **Frequência nas Estatísticas** (antecipado da S16): mapa das últimas 17 semanas (completo/parcial), dias na semana, semanas seguidas e média semanal das 4 semanas anteriores. Sem navegação a partir do mapa.
 - **Dados:** Room **v4** e backup público **v3**; arquivos v2 continuam importáveis.
 
+## Sprint 16 — Treino em andamento: reordenação, séries de tempo, unilateral, fim do treino e cor por divisão (em desenvolvimento)
+
+Feedback do Rhuan e do Henrique sobre a 0.5.0 (19/12/2026). Implementação autorizada; push, PR, merge e release ainda não estão autorizados. [Contrato](decisoes/S16-treino-tempo-unilateral.md).
+
+- **Reordenação estável na sessão:** mesmo componente do editor de plano; os cards recolhem durante o arraste.
+- **Séries de tempo com cronômetro:**
+  - preparação 3-2-1, contagem até a meta e tempo extra;
+  - Parar registra o tempo real e inicia o descanso;
+  - notificação com a ação Parar;
+  - durações em `m:ss`;
+  - carga opcional, que não entra no volume.
+- **Unilateral:**
+  - marcação no exercício;
+  - registro por lado, com divisão Esq/Dir opcional;
+  - volume por lado com paridade entre SQL e Kotlin;
+  - "/lado" na meta;
+  - cronômetro E → troca → D.
+  Novos nativos: Prancha e Prancha lateral.
+- **Fim do treino:** ao concluir a última série, comemoração (som, confete) e "Finalizar agora?". Depois de finalizar, resumo na Home com comparação de volume.
+- **Cor por divisão:** seletor no plano; mapa de frequência com a cor da divisão e o tom pela intensidade; calendário do histórico colorido.
+- **Dados:** Room **v5**, backup público **v4** e catálogo nativo versionado (v2). Arquivos v2/v3 continuam importáveis.
+- **Versão:** 0.6.0 (versionCode 7).
+- **Verificação (19/12/2026, Windows + emulador API 37):**
+  - JVM: 347 testes, 1 ignorado. Falham só os 4 de `DataStoreDraftTimerStoreTest`, que falham apenas no Windows e passam na CI/Ubuntu.
+  - Instrumentados: 126 testes; um único timeout de idle intermitente em `OnboardingPlanCreationFlowTest` na 2ª rodada (passou na 1ª e em 2 de 2 execuções isoladas).
+  - `lintDebug` sem avisos novos de código.
+  - Pendentes: CI, homologação manual do responsável (cronômetro com tela bloqueada, TalkBack, modo escuro) e teste com o Rhuan.
+

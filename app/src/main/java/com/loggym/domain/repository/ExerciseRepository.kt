@@ -10,6 +10,8 @@ data class ExerciseDraft(
     val muscleGroups: Set<MuscleGroup> = emptySet(),
     val description: String? = null,
     val trackingType: com.loggym.domain.model.TrackingType = com.loggym.domain.model.TrackingType.WEIGHT_REPS,
+    /** S16: um lado por vez; vale para treinos iniciados depois (a sessão guarda o snapshot). */
+    val isUnilateral: Boolean = false,
 )
 
 sealed interface SaveExerciseResult {

@@ -27,7 +27,7 @@ internal interface RestAudioClip {
 }
 
 internal fun interface RestAudioClipFactory {
-    fun createPrepared(attributes: AudioAttributes): RestAudioClip?
+    fun createPrepared(attributes: AudioAttributes, sound: Int): RestAudioClip?
 }
 
 /**
@@ -58,7 +58,11 @@ class AndroidRestSoundPlayer internal constructor(
     private var activeClip: RestAudioClip? = null
     private var activeFocusToken: Any? = null
 
-    override fun playRestComplete() {
+    override fun playRestComplete() = play(R.raw.rest_complete)
+
+    override fun playWorkoutComplete() = play(R.raw.workout_complete)
+
+    private fun play(sound: Int) {
         if (!audioGateway.isMediaAudible()) {
             return
         }
@@ -67,7 +71,7 @@ class AndroidRestSoundPlayer internal constructor(
         val previous = synchronized(lock) { detachActiveLocked() }
         cleanup(previous)
 
-        val clip = runCatching { clipFactory.createPrepared(attributes) }
+        val clip = runCatching { clipFactory.createPrepared(attributes, sound) }
             .onFailure { error ->
                 Log.w(TAG, "Falha ao preparar som de conclusão de descanso", error)
             }
@@ -194,8 +198,8 @@ private class MediaPlayerRestAudioClipFactory(
     private val context: Context,
 ) : RestAudioClipFactory {
 
-    override fun createPrepared(attributes: AudioAttributes): RestAudioClip? {
-        val afd = context.resources.openRawResourceFd(R.raw.rest_complete) ?: return null
+    override fun createPrepared(attributes: AudioAttributes, sound: Int): RestAudioClip? {
+        val afd = context.resources.openRawResourceFd(sound) ?: return null
         val player = MediaPlayer()
         return try {
             player.setAudioAttributes(attributes)

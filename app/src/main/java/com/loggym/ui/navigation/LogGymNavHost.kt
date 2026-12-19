@@ -44,6 +44,7 @@ import com.loggym.ui.settings.SettingsScreen
 import com.loggym.ui.statistics.StatisticsScreen
 
 private const val KEY_HOME_FEEDBACK = "homeFeedbackMessage"
+private const val KEY_HOME_FINISHED = "homeFinishedSessionId"
 private const val KEY_HISTORY_FEEDBACK = "historyFeedbackMessage"
 
 @Composable
@@ -136,8 +137,15 @@ fun LogGymNavHost(
                     homeViewModel.showMessage(messageRes)
                 }
             }
+            val finishedId by entry.savedStateHandle.getStateFlow<Long?>(KEY_HOME_FINISHED, null).collectAsState()
+            LaunchedEffect(finishedId) {
+                finishedId?.let { homeViewModel.showFinished(it); entry.savedStateHandle[KEY_HOME_FINISHED] = null }
+            }
             HomeScreen(
                 onOpenSession = { navController.navigate(SessionRoute) },
+                onOpenHistoryDetail = { id ->
+                    if (!locked) { homeViewModel.dismissFinished(); navController.navigate(HistoryDetailRoute(id)) }
+                },
                 onOpenPlans = {
                     if (!locked) {
                         openPlansSignal++
@@ -213,8 +221,14 @@ fun LogGymNavHost(
             SessionScreen(
                 onBack = navigateBack,
                 onExitOutcome = { outcome ->
+                    val finishedId = viewModel.uiState.value.finishedSessionId
+                    if (outcome == SessionExitOutcome.FINISHED && finishedId != null) {
+                        runCatching { navController.getBackStackEntry<HomeRoute>() }.getOrNull()
+                            ?.savedStateHandle?.set(KEY_HOME_FINISHED, finishedId)
+                    }
                     val feedbackRes = when (outcome) {
-                        SessionExitOutcome.FINISHED -> R.string.session_finished_feedback
+                        // S16: o cartão de resumo na Home substitui o snackbar de finalização.
+                        SessionExitOutcome.FINISHED -> if (finishedId != null) null else R.string.session_finished_feedback
                         SessionExitOutcome.DISCARDED -> R.string.session_discarded_feedback
                         SessionExitOutcome.BACK -> null
                     }

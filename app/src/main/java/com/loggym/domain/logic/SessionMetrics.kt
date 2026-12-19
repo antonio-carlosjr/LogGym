@@ -35,15 +35,11 @@ object SessionMetrics {
         var hasContribution = false
         var sum = BigDecimal.ZERO
         for (exercise in session.exercises) {
-            if (exercise.trackingType != TrackingType.WEIGHT_REPS) continue
             for (set in exercise.sets) {
-                if (!set.isCompleted) continue
-                val weight = set.weightKg ?: continue
-                val reps = set.reps ?: continue
-                if (!weight.isFinite() || weight < 0.0 || reps < 0) continue
+                // S16: regra por série (unilateral/divisão por lado) em SetVolume.
+                val volume = SetVolume.of(set, exercise.trackingType, exercise.isUnilateral) ?: continue
                 hasContribution = true
-                val safeWeight = if (weight == 0.0) 0.0 else weight
-                sum = sum.add(BigDecimal.valueOf(safeWeight).multiply(BigDecimal.valueOf(reps.toLong())))
+                sum = sum.add(volume)
             }
         }
         return if (hasContribution) {

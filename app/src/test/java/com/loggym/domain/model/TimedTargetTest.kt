@@ -21,8 +21,10 @@ class TimedTargetTest {
     @Test(expected = IllegalArgumentException::class) fun durationMustBePositive() {
         ExerciseTarget.Timed(3, 0, Duration.ZERO)
     }
-    @Test(expected = IllegalArgumentException::class) fun timedValuesCannotContainWeight() {
+    /** S16: carga opcional em séries de tempo (referência, fora do volume); repetições continuam proibidas. */
+    @Test fun timedValuesAcceptOptionalWeightButNotReps() {
         SetValues(0.0, null, 30).validate(TrackingType.TIME)
+        assertThrows(IllegalArgumentException::class.java) { SetValues(null, 0, 30).validate(TrackingType.TIME) }
     }
     @Test fun nullAndZeroAreDifferent() {
         assertTrue(SetValues().isIncomplete(TrackingType.WEIGHT_REPS))

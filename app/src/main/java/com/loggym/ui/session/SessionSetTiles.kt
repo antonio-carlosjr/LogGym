@@ -37,10 +37,10 @@ import com.loggym.ui.theme.LogGymSpacing
 internal val TileWidth = 76.dp
 private val TileShape = RoundedCornerShape(14.dp)
 
-/** Meta curta exibida após a barra: "8", "8–12" ou "30 s". */
+/** Meta curta exibida após a barra: "8", "8–12" ou (S16) "0:30". */
 internal fun ExerciseTarget.tileGoal(): String = when (this) {
     is ExerciseTarget.Repetitions -> if (repMin == repMax) "$repMax" else "$repMin–$repMax"
-    is ExerciseTarget.Timed -> "$durationSeconds"
+    is ExerciseTarget.Timed -> com.loggym.ui.util.formatSetDuration(durationSeconds)
 }
 
 /**
@@ -74,7 +74,8 @@ internal fun SetTilesRow(exercise: SessionExercise, entries: Map<Long, SetEntry>
     exercise.sets.forEachIndexed { position, set ->
         val entry = entries[set.id] ?: SetEntry.from(set)
         val warning = entry.error ?: if (set.isCompleted &&
-            SetValues(set.weightKg, set.reps, set.durationSeconds).isIncomplete(exercise.trackingType))
+            SetValues(set.weightKg, set.reps, set.durationSeconds, set.sidesSplit, set.weightKgRight, set.repsRight,
+                set.durationSecondsRight).isIncomplete(exercise.trackingType))
             R.string.incomplete_set_warning else null
         if (warning != null) Text(stringResource(R.string.set_warning, position + 1, stringResource(warning)),
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
@@ -100,23 +101,48 @@ private fun SetTile(exercise: SessionExercise, set: SessionSet, index: Int, entr
     }
     val bottomColor = if (set.isCompleted || current) scheme.secondaryContainer else scheme.surfaceContainer
     val bottomContent = if (set.isCompleted || current) scheme.onSecondaryContainer else scheme.onSurfaceVariant
-    val value = if (timed) entry.duration else entry.reps
-    val primaryLabel = stringResource(if (set.isCompleted) R.string.set_edit else R.string.ui_concluir_serie_1_s_de_2_s,
-        index, exercise.name)
+    // S16: unilateral com divisão mostra os dois lados ("E10 D8"); sem divisão, o valor vale por lado.
+    val split = exercise.isUnilateral && entry.sidesSplit
+    val value = when {
+        split && timed -> "E" + com.loggym.ui.util.formatSetDurationText(entry.duration).ifBlank { "–" } +
+            " D" + com.loggym.ui.util.formatSetDurationText(entry.durationRight).ifBlank { "–" }
+        split -> "E" + entry.reps.ifBlank { "–" } + " D" + entry.repsRight.ifBlank { "–" }
+        timed -> com.loggym.ui.util.formatSetDurationText(entry.duration)
+        else -> entry.reps
+    }
+    val weightText = when {
+        split && !timed && entry.weightRight != entry.weight -> entry.weight.ifBlank { "–" } + "|" + entry.weightRight.ifBlank { "–" }
+        else -> entry.weight.ifBlank { "–" }
+    }
+    // S16: em série de tempo pendente o toque inicia o cronômetro.
+    val primaryLabel = stringResource(when {
+        set.isCompleted -> R.string.set_edit
+        timed -> R.string.set_timer_start_for
+        else -> R.string.ui_concluir_serie_1_s_de_2_s
+    }, index, exercise.name)
     val editLabel = stringResource(R.string.set_edit, index, exercise.name)
     val removeLabel = stringResource(R.string.ui_remover_serie_1_s, index)
     val state = stringResource(if (set.isCompleted) R.string.set_completed else R.string.set_pending)
-    val summary = if (timed) stringResource(R.string.set_tile_summary_time, index, value.ifBlank { "–" }, exercise.target.tileGoal())
-        else stringResource(R.string.set_tile_summary, index, value.ifBlank { "–" }, exercise.target.tileGoal(),
+    val timedGoal = (exercise.target as? com.loggym.domain.model.ExerciseTarget.Timed)?.durationSeconds?.toString().orEmpty()
+    val leftSummary = if (timed) stringResource(R.string.set_tile_summary_time, index, entry.duration.ifBlank { "–" }, timedGoal)
+        else stringResource(R.string.set_tile_summary, index, entry.reps.ifBlank { "–" }, exercise.target.tileGoal(),
             entry.weight.ifBlank { "–" })
+    val summary = when {
+        split && timed -> leftSummary + ". " + stringResource(R.string.set_tile_summary_right_time, entry.durationRight.ifBlank { "–" })
+        split -> leftSummary + ". " + stringResource(R.string.set_tile_summary_right, entry.repsRight.ifBlank { "–" }, entry.weightRight.ifBlank { "–" })
+        exercise.isUnilateral -> leftSummary + ", " + stringResource(R.string.history_set_per_side)
+        else -> leftSummary
+    }
     val topText = buildAnnotatedString {
         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(value.ifBlank { "–" }) }
         withStyle(SpanStyle(fontSize = 0.72.em)) {
-            append("/" + exercise.target.tileGoal() + if (timed) " s" else "")
+            if (!split) append("/" + exercise.target.tileGoal())
         }
     }
-    val bottomText = if (timed) stringResource(R.string.set_tile_edit_short)
-        else stringResource(R.string.set_tile_weight, entry.weight.ifBlank { "–" })
+    // S16: série de tempo mostra a carga opcional quando houver.
+    val bottomText = (if (timed && entry.weight.isBlank()) stringResource(R.string.set_tile_edit_short)
+        else stringResource(R.string.set_tile_weight, weightText)) +
+        if (exercise.isUnilateral && !split && !(timed && entry.weight.isBlank())) stringResource(R.string.per_side_suffix) else ""
     Column(Modifier.width(IntrinsicSize.Max).widthIn(min = TileWidth).testTag("set-row-${set.id}").semantics {
         isTraversalGroup = true
         if (!set.isCompleted && !busy) customActions = listOf(CustomAccessibilityAction(removeLabel) { onRemove(); true })

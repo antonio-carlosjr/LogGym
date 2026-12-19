@@ -175,6 +175,7 @@ O cronômetro não usa `ForegroundService`. Ao marcar uma série, o repositório
 | Sprint 13 (Etapa B) | Reformulação da Home (`WorkoutCard`, `DraftCard` com exercícios concluídos e edição focada `focusWorkoutId`) (PR #24) | [S13-etapa-b](docs/decisoes/S13-etapa-b-home.md) |
 | Sprint 14 (Etapa C) | Reordenação fluida pela alça com autoscroll, cabeçalho simplificado, `SessionSummaryCard` (`Volume Load`) e `draft_session_timer` (PR #25) | [S14-etapa-c](docs/decisoes/S14-etapa-c-execucao.md) |
 | Sprint 15 | Histórico com calendário mensal, lista compacta, registro parcial, edição e exclusão de treinos; frequência nas Estatísticas (Room v4, Backup v3) | [S15-historico](docs/decisoes/S15-historico.md) |
+| Sprint 16 | Reordenação estável no treino, cronômetro de séries de tempo (m:ss, carga opcional), exercícios unilaterais com volume por lado, comemoração ao concluir o treino e cor por divisão (Room v5, Backup v4) | [S16-treino-tempo-unilateral](docs/decisoes/S16-treino-tempo-unilateral.md) |
 | Release assinado | Configuração externa pronta; chave definitiva/custódia, TalkBack abrangente e aceite coletivo pendentes | [RELEASE](docs/RELEASE.md) |
 
 O histórico detalhado de planejamento e decisões está em [`docs/SPRINTS.md`](docs/SPRINTS.md) e [`docs/TAREFAS.md`](docs/TAREFAS.md). Para demonstração ponta a ponta, consulte [`docs/DEMONSTRACAO.md`](docs/DEMONSTRACAO.md) e o arquivo de dados em [`docs/demo/README.md`](docs/demo/README.md).

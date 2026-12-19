@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import com.loggym.domain.logic.RestTimer
 import com.loggym.domain.repository.SessionRepository
 import com.loggym.domain.rest.ActiveRestTimer
+import com.loggym.domain.rest.TimerKind
 import com.loggym.domain.rest.RestTimerController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -59,10 +60,14 @@ class RestTimerService : Service() {
         when (intent?.action) {
             ACTION_SKIP -> {
                 val sessionId = intent.getLongExtra(EXTRA_SESSION_ID, -1L)
+                val kind = runCatching { TimerKind.valueOf(intent.getStringExtra(EXTRA_KIND) ?: "") }.getOrDefault(TimerKind.REST)
                 cancelScheduledWakeups()
                 serviceScope.launch {
                     if (sessionId > 0L) {
-                        runCatching { sessionRepository.skipRest(sessionId) }
+                        runCatching {
+                            if (kind == TimerKind.SET) sessionRepository.stopSetTimer(sessionId)
+                            else sessionRepository.skipRest(sessionId)
+                        }
                     } else {
                         controller.onRestCleared(null)
                     }
@@ -233,6 +238,7 @@ class RestTimerService : Service() {
             exerciseName = getStringExtra(EXTRA_EXERCISE_NAME),
             startedAtMillis = startedAt,
             endsAtMillis = endsAt,
+            kind = runCatching { TimerKind.valueOf(getStringExtra(EXTRA_KIND) ?: "") }.getOrDefault(TimerKind.REST),
         )
     }
 
@@ -249,6 +255,7 @@ class RestTimerService : Service() {
         private const val EXTRA_EXERCISE_NAME = "exercise_name"
         private const val EXTRA_STARTED_AT = "started_at"
         private const val EXTRA_ENDS_AT = "ends_at"
+        private const val EXTRA_KIND = "timer_kind"
 
         private const val MAX_DELAY_STEP_MILLIS = 5_000L
 
@@ -279,12 +286,15 @@ class RestTimerService : Service() {
                 putExtra(EXTRA_EXERCISE_NAME, rest.exerciseName)
                 putExtra(EXTRA_STARTED_AT, rest.startedAtMillis)
                 putExtra(EXTRA_ENDS_AT, rest.endsAtMillis)
+                putExtra(EXTRA_KIND, rest.kind.name)
             }
 
-        fun skipIntent(context: Context, sessionId: Long): Intent =
+        /** Descanso: pular. Série de tempo (S16): parar e registrar o tempo real. */
+        fun skipIntent(context: Context, sessionId: Long, kind: TimerKind = TimerKind.REST): Intent =
             Intent(context, RestTimerService::class.java).apply {
                 action = ACTION_SKIP
                 putExtra(EXTRA_SESSION_ID, sessionId)
+                putExtra(EXTRA_KIND, kind.name)
             }
 
         fun stopIntent(context: Context): Intent =

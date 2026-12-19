@@ -1,4 +1,4 @@
-package com.loggym.ui.plans
+package com.loggym.ui.components
 
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class WorkoutExerciseReorderStateTest {
+class ExerciseReorderStateTest {
     private val committed = mutableListOf<List<Long>>()
     private val haptics = mutableListOf<HapticFeedbackType>()
     private val fakeHaptic = object : HapticFeedback {
@@ -17,7 +17,7 @@ class WorkoutExerciseReorderStateTest {
             haptics += hapticFeedbackType
         }
     }
-    private val state = WorkoutExerciseReorderState(
+    private val state = ExerciseReorderState(
         onCommit = { committed += it },
         haptic = fakeHaptic,
     ).apply {

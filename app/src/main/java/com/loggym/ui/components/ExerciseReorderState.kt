@@ -1,4 +1,4 @@
-package com.loggym.ui.plans
+package com.loggym.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.scrollBy
@@ -14,7 +14,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.loggym.ui.components.ExerciseReorderDefaults
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -22,8 +21,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Controla o arraste de exercícios dentro de uma divisão no editor de plano, seguindo o mesmo
- * comportamento da reordenação na sessão:
+ * Controla o arraste de exercícios num contêiner único (divisão do plano ou treino em andamento):
+ *
  * - início imediato pela alça dedicada com retorno háptico no início e em cada troca;
  * - troca baseada nas alturas medidas com histerese (evita oscilação em itens de alturas distintas);
  * - contenção estrita dentro dos limites da própria divisão (nunca sai do card da divisão);
@@ -33,7 +32,7 @@ import kotlin.math.abs
  * - ordem otimista preservada até a emissão do repositório, descartada em caso de falha.
  */
 @Stable
-internal class WorkoutExerciseReorderState(
+internal class ExerciseReorderState(
     private val onCommit: (List<Long>) -> Unit,
     private val listState: LazyListState? = null,
     private val scope: CoroutineScope? = null,

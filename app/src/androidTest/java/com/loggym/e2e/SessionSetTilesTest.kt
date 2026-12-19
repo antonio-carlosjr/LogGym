@@ -132,7 +132,7 @@ class SessionSetTilesTest {
             }
         }
 
-        val expectedLabels = listOf("14/12–15", "20/12–15", "100/99–120", "120/120 s")
+        val expectedLabels = listOf("14/12–15", "20/12–15", "100/99–120", "2:00/2:00")
         for (width in listOf(280.dp, 320.dp, 380.dp)) {
             for (factor in listOf(1f, 1.5f, 2f)) {
                 compose.runOnIdle {

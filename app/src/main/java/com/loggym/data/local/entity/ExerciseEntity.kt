@@ -24,4 +24,6 @@ data class ExerciseEntity(
     /** Chave estável dos exercícios nativos (usada pelos templates); nula nos personalizados. */
     @ColumnInfo(name = "native_key") val nativeKey: String?,
     @ColumnInfo(name = "tracking_type", defaultValue = "'WEIGHT_REPS'") val trackingType: TrackingType = TrackingType.WEIGHT_REPS,
+    /** S16: um lado por vez (valores registrados por lado). */
+    @ColumnInfo(name = "is_unilateral", defaultValue = "0") val isUnilateral: Boolean = false,
 )

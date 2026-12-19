@@ -351,8 +351,11 @@ class SessionReorderAndSummaryTest {
         compose.onNodeWithTag("session-summary-elapsed").assertTextContains("12:20")
 
         // 4. Concluir série de TIME atualiza séries concluídas (1/5), mas volume continua "—".
-        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$pranchaSet1-primary"))
-        compose.onNodeWithTag("set-$pranchaSet1-primary").performClick()
+        // S16: o toque inicia o cronômetro; concluir à mão passa pela folha.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("set-$pranchaSet1-edit"))
+        compose.onNodeWithTag("set-$pranchaSet1-edit").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Concluir série").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Concluir série").performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag("rest-banner").fetchSemanticsNodes().isNotEmpty()
         }

@@ -93,7 +93,7 @@ class HomeScreenTest {
 
         // Verifica prescrições compactas (tempo, faixa e fixa) e ordem por position (Prancha acima de Supino e Remada).
         waitFor("Exercicio 7 Prancha")
-        waitFor("3 × 60 s")
+        waitFor("3 × 1:00")
         waitFor("3 × 8–12")
         waitFor("4 × 10")
         val yPrancha = compose.onNodeWithText("Exercicio 7 Prancha").getUnclippedBoundsInRoot().top

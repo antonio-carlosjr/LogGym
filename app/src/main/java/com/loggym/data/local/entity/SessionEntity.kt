@@ -31,4 +31,10 @@ data class SessionEntity(
     @ColumnInfo(name = "rest_ends_at") val restEndsAt: Instant? = null,
     /** S15: registro parcial conta presença, mas fica fora das métricas. Só muda em sessões concluídas. */
     @ColumnInfo(name = "is_partial", defaultValue = "0") val isPartial: Boolean = false,
+    /** S16: cronômetro da série de tempo, no mesmo modelo de instantes do descanso. Um por treino. */
+    @ColumnInfo(name = "set_timer_set_id") val setTimerSetId: Long? = null,
+    @ColumnInfo(name = "set_timer_started_at") val setTimerStartedAt: Instant? = null,
+    @ColumnInfo(name = "set_timer_target_seconds") val setTimerTargetSeconds: Int? = null,
+    /** S16: snapshot da cor da divisão (índice da paleta); nulo = cor automática. */
+    @ColumnInfo(name = "workout_color") val workoutColor: Int? = null,
 )

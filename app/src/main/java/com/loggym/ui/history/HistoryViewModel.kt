@@ -33,6 +33,8 @@ data class HistoryUiState(
     val month: YearMonth = YearMonth.from(LocalDate.of(1970, 1, 1)),
     val monthRange: ClosedRange<YearMonth> = month..month,
     val days: Map<LocalDate, TrainingDayStatus> = emptyMap(),
+    /** S16: cor (índice) da divisão principal de cada dia treinado. */
+    val dayColors: Map<LocalDate, Int> = emptyMap(),
     val selectedDate: LocalDate? = null,
     val visible: List<SessionSummary> = emptyList(),
     /** Mês do treino mais recente, oferecido quando o mês visível está vazio. */
@@ -105,6 +107,7 @@ class HistoryViewModel @Inject constructor(
             month = visibleMonth,
             monthRange = range,
             days = days,
+            dayColors = TrainingDays.details(sessions, zone).mapValues { it.value.color },
             selectedDate = selected,
             visible = visible,
             latestMonth = sessions.firstOrNull()?.let { YearMonth.from(TrainingDays.dayOf(it.startedAt, zone)) },
@@ -240,10 +243,14 @@ class HistoryDetailViewModel @Inject constructor(
         }
     }
 
-    fun saveSet(setId: Long, weight: String, reps: String, duration: String) {
+    fun saveSet(setId: Long, weight: String, reps: String, duration: String) =
+        saveSet(setId, com.loggym.ui.session.SetEntry(weight, reps, duration))
+
+    /** S16: inclui carga opcional em tempo e valores por lado no unilateral. */
+    fun saveSet(setId: Long, entry: com.loggym.ui.session.SetEntry) {
         val exercise = uiState.value.session?.exercises?.firstOrNull { e -> e.sets.any { it.id == setId } } ?: return
         val values = try {
-            com.loggym.ui.session.SetEntry(weight, reps, duration).values(exercise.trackingType)
+            entry.copy(sidesSplit = entry.sidesSplit && exercise.isUnilateral).values(exercise.trackingType)
         } catch (error: IllegalArgumentException) {
             _editDialog.value = HistoryEditDialog.EditSet(setId,
                 (error as? com.loggym.ui.session.SetInputException)?.messageId ?: R.string.invalid_weight)

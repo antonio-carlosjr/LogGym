@@ -6,6 +6,7 @@ import com.loggym.domain.rest.ActiveRestTimer
 import com.loggym.domain.rest.RestSoundPlayer
 import com.loggym.domain.rest.RestTimerController
 import com.loggym.domain.rest.RestTimerKey
+import com.loggym.domain.rest.TimerKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,6 +80,7 @@ class RestTimerCoordinator(
         workoutName: String,
         exerciseName: String?,
         restTimer: RestTimer,
+        kind: TimerKind,
     ) {
         val endsAtMillis = restTimer.endsAt.toEpochMilli()
         val nowMillis = clock.millis()
@@ -92,6 +94,7 @@ class RestTimerCoordinator(
             exerciseName = exerciseName?.takeIf { it.isNotBlank() },
             startedAtMillis = restTimer.startedAt.toEpochMilli(),
             endsAtMillis = endsAtMillis,
+            kind = kind,
         )
         synchronized(lock) {
             handledKeys.remove(active.key)
@@ -105,6 +108,8 @@ class RestTimerCoordinator(
         sessionId: Long,
         workoutName: String,
         restTimer: RestTimer?,
+        kind: TimerKind,
+        exerciseName: String?,
     ) {
         if (restTimer == null) {
             val current = _activeRest.value
@@ -127,9 +132,10 @@ class RestTimerCoordinator(
                     val adopted = ActiveRestTimer(
                         sessionId = sessionId,
                         workoutName = workoutName,
-                        exerciseName = current?.takeIf { it.sessionId == sessionId }?.exerciseName,
+                        exerciseName = exerciseName ?: current?.takeIf { it.sessionId == sessionId }?.exerciseName,
                         startedAtMillis = restTimer.startedAt.toEpochMilli(),
                         endsAtMillis = endsAtMillis,
+                        kind = kind,
                     )
                     _activeRest.value = adopted
                     bridge.startOrUpdateOngoing(adopted)

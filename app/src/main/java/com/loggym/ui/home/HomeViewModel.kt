@@ -27,6 +27,8 @@ data class HomeUiState(
     val message: Int? = null,
     val isBusy: Boolean = false,
     val failed: Boolean = false,
+    /** S16: resumo do treino recém-finalizado, até ser fechado. */
+    val finished: com.loggym.domain.logic.FinishedSummary? = null,
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -46,6 +48,13 @@ class HomeViewModel @Inject constructor(
     private val message = MutableStateFlow<Int?>(null)
 
     private val refresh = MutableStateFlow(0)
+    private val finishedId = MutableStateFlow<Long?>(null)
+    fun showFinished(sessionId: Long) { finishedId.value = sessionId }
+    fun dismissFinished() { finishedId.value = null }
+    private val finished = finishedId.flatMapLatest { id ->
+        if (id == null) flowOf(null)
+        else sessionRepository.observeHistory().map { com.loggym.domain.logic.FinishedSummaries.of(it, id) }.catch { emit(null) }
+    }
     fun retry() { refresh.update { it + 1 } }
 
     val uiState: StateFlow<HomeUiState> = refresh.flatMapLatest { combine(
@@ -53,8 +62,9 @@ class HomeViewModel @Inject constructor(
         sessionRepository.observeDraft(),
         message,
         busy,
-    ) { plan, draft, message, busy ->
-        HomeUiState(isLoading = false, activePlan = plan, draft = draft, message = message, isBusy = busy)
+        finished,
+    ) { plan, draft, message, busy, finished ->
+        HomeUiState(isLoading = false, activePlan = plan, draft = draft, message = message, isBusy = busy, finished = finished)
     }.onStart { emit(HomeUiState()) }.catch { emit(HomeUiState(isLoading = false, failed = true)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 

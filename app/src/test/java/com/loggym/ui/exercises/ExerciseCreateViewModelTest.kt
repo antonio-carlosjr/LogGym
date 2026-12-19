@@ -73,6 +73,8 @@ class ExerciseCreateViewModelTest {
         vm.save()
         assertEquals(EditorError.BLANK_NAME, vm.editor.awaitFirst { it.error != null }.error)
         assertNull(vm.createdId.value)
+        // O formulário ignora edições enquanto a operação anterior está em andamento: espera terminar.
+        vm.busy.awaitFirst { !it }
 
         vm.update { it.copy(name = "stiff") }
         vm.save()

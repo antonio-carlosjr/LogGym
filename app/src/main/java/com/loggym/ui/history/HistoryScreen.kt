@@ -78,7 +78,7 @@ fun HistoryScreen(
                 else -> {
                     item(key = "calendar") {
                         TrainingMonthCalendar(
-                            month = state.month, days = state.days, today = state.today, selected = state.selectedDate,
+                            month = state.month, days = state.days, dayColors = state.dayColors, today = state.today, selected = state.selectedDate,
                             canGoBack = state.canGoBack, canGoForward = state.canGoForward,
                             onPrevious = viewModel::previousMonth, onNext = viewModel::nextMonth,
                             onTitleClick = viewModel::goToToday, onSelect = viewModel::selectDate,

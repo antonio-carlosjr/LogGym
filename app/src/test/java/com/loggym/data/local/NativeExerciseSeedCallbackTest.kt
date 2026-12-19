@@ -54,4 +54,32 @@ class NativeExerciseSeedCallbackTest {
         assertEquals(countAfterCreate, countAfterReopen)
         testContext.deleteDatabase(name)
     }
+
+    /** S16: bancos existentes recebem nativos novos e o "unilateral" do catálogo; o nome do usuário prevalece. */
+    @Test
+    fun `sincronizacao do catalogo e idempotente e respeita nomes personalizados - S16`() = runTest {
+        val name = "seed-sync.db"
+        testContext.deleteDatabase(name)
+        val first = fileDatabase(name)
+        first.openHelper.writableDatabase.apply {
+            execSQL("DELETE FROM exercises WHERE native_key IN ('prancha', 'prancha_lateral')")
+            execSQL("UPDATE exercises SET is_unilateral = 0")
+            execSQL("INSERT INTO exercises (name, muscle_groups, is_custom, native_key) VALUES ('prancha', '', 1, NULL)")
+        }
+        first.close()
+
+        repeat(2) {
+            val reopened = fileDatabase(name)
+            val all = reopened.exerciseDao().observeAll().first()
+            val byKey = all.filter { !it.isCustom }.associateBy { it.nativeKey }
+            assertTrue("prancha" !in byKey)
+            assertEquals(com.loggym.domain.model.TrackingType.TIME, byKey.getValue("prancha_lateral").trackingType)
+            NativeExercises.all.filter { it.key != "prancha" }.forEach { native ->
+                assertEquals(native.key, native.isUnilateral, byKey.getValue(native.key).isUnilateral)
+            }
+            assertEquals(1, all.count { it.isCustom })
+            reopened.close()
+        }
+        testContext.deleteDatabase(name)
+    }
 }

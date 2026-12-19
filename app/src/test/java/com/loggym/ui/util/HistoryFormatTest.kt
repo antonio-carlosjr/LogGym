@@ -23,7 +23,8 @@ class HistoryFormatTest {
         assertEquals("0 kg × 0", historySetValue(0.0, 0, null, weight))
         assertEquals("— × 8", historySetValue(null, 8, null, weight))
         assertEquals("22,5 kg × —", historySetValue(22.5, null, null, weight))
-        assertEquals("45 s", historySetValue(null, null, 45, time))
+        assertEquals("0:45", historySetValue(null, null, 45, time))
+        assertEquals("1:30 · 20 kg", historySetValue(20.0, null, 90, time))
         assertEquals("—", historySetValue(null, null, null, time))
     }
 

@@ -1,5 +1,6 @@
 package com.loggym.ui.components
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,6 +62,8 @@ fun TrainingMonthCalendar(
     onTitleClick: () -> Unit,
     onSelect: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    /** S16: cor (índice) da divisão principal de cada dia treinado. */
+    dayColors: Map<LocalDate, Int> = emptyMap(),
 ) {
     val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
     var dragged by remember { mutableFloatStateOf(0f) }
@@ -102,7 +105,7 @@ fun TrainingMonthCalendar(
                 Row(Modifier.fillMaxWidth()) {
                     week.forEach { date ->
                         Box(Modifier.weight(1f).height(CellHeight), contentAlignment = Alignment.Center) {
-                            if (date != null) DayCell(date, days[date], date == today, date == selected, onSelect)
+                            if (date != null) DayCell(date, days[date], dayColors[date], date == today, date == selected, onSelect)
                         }
                     }
                     repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
@@ -115,8 +118,12 @@ fun TrainingMonthCalendar(
 private val DayDescription: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", PtBr)
 
 @Composable
-private fun DayCell(date: LocalDate, status: TrainingDayStatus?, isToday: Boolean, isSelected: Boolean, onSelect: (LocalDate) -> Unit) {
+private fun DayCell(date: LocalDate, status: TrainingDayStatus?, colorIndex: Int?, isToday: Boolean, isSelected: Boolean,
+    onSelect: (LocalDate) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    // S16: cor da divisão principal do dia; texto claro/escuro conforme a luminância.
+    val dayColor = colorIndex?.let { com.loggym.ui.theme.WorkoutPalette.color(it) } ?: colors.primary
+    val onDayColor = if (dayColor.luminance() > 0.4f) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
     val statusText = when (status) {
         TrainingDayStatus.COMPLETE -> stringResource(R.string.calendar_day_trained)
         TrainingDayStatus.PARTIAL -> stringResource(R.string.calendar_day_partial)
@@ -125,19 +132,19 @@ private fun DayCell(date: LocalDate, status: TrainingDayStatus?, isToday: Boolea
     val selectedText = stringResource(R.string.calendar_day_selected)
     val description = listOfNotNull(DayDescription.format(date), statusText, selectedText.takeIf { isSelected }).joinToString(", ")
     val background = when {
-        status == TrainingDayStatus.COMPLETE -> colors.primary
+        status == TrainingDayStatus.COMPLETE -> dayColor
         isSelected -> colors.secondaryContainer
         else -> androidx.compose.ui.graphics.Color.Transparent
     }
     val border = when {
         isSelected && status == TrainingDayStatus.COMPLETE -> BorderStroke(2.dp, colors.onSurface)
-        status == TrainingDayStatus.PARTIAL -> BorderStroke(1.5.dp, colors.primary)
+        status == TrainingDayStatus.PARTIAL -> BorderStroke(1.5.dp, dayColor)
         isToday -> BorderStroke(1.dp, colors.outline)
         else -> null
     }
     val textColor = when (status) {
-        TrainingDayStatus.COMPLETE -> colors.onPrimary
-        TrainingDayStatus.PARTIAL -> colors.primary
+        TrainingDayStatus.COMPLETE -> onDayColor
+        TrainingDayStatus.PARTIAL -> colors.onSurface
         null -> colors.onSurface
     }
     Box(

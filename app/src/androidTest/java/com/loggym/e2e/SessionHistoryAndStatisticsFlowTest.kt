@@ -68,7 +68,7 @@ class SessionHistoryAndStatisticsFlowTest {
         click("Prancha S3")
         click("Usar padrão (3 × 30 s, 1:30)")
         click("Salvar")
-        waitFor("3 × 30 s · 1:30")
+        waitFor("3 × 0:30 · 1:30")
         compose.pressBackWhenWindowFocused()
         waitFor("Usar um plano pronto")
         compose.onNodeWithTag("tab-plans").assertIsSelected()
@@ -81,8 +81,8 @@ class SessionHistoryAndStatisticsFlowTest {
         openSet(1, "Prancha S3")
         typeIn("Duração da série 1, em segundos", "45")
         click("Concluir série")
-        // Sem duração, o toque no bloco abre a folha; concluir assim gera série incompleta.
-        click("Concluir série 2 de Prancha S3")
+        // Sem duração, concluir pela folha gera série incompleta (S16: o toque no bloco inicia o cronômetro).
+        openSet(2, "Prancha S3")
         click("Concluir série")
         compose.waitUntil(10_000) { runBlocking { sessions.observeDraft().first()?.completedSetCount == 3 } }
         click("Finalizar")
@@ -107,7 +107,7 @@ class SessionHistoryAndStatisticsFlowTest {
         compose.waitForDescriptionPart("Carga: 0 kg, Repetições: 0")
         compose.waitForDescriptionPart("Duração: 45 s")
         compose.waitForDescriptionPart("Duração: não informada")
-        waitFor("3 × 30 s · Descanso 1:30")
+        waitFor("3 × 0:30 · Descanso 1:30")
         assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         val session = runBlocking { sessions.observeSession(sessions.observeHistory().first().single().id).first()!! }
         assertEquals(3, session.completedSetCount)

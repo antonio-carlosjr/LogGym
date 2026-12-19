@@ -105,7 +105,7 @@ class AndroidRestSoundPlayerTest {
 
         val player = AndroidRestSoundPlayer(
             audioGateway = AndroidRestAudioGateway(context),
-            clipFactory = { FakeAudioClip().also(createdClips::add) },
+            clipFactory = { _, _ -> FakeAudioClip().also(createdClips::add) },
         )
 
         player.playRestComplete()
@@ -138,7 +138,7 @@ class AndroidRestSoundPlayerTest {
         var factoryCalls = 0
         val player = AndroidRestSoundPlayer(
             audioGateway = gateway,
-            clipFactory = {
+            clipFactory = { _, _ ->
                 factoryCalls++
                 FakeAudioClip()
             },
@@ -170,7 +170,7 @@ class AndroidRestSoundPlayerTest {
         val clip = FakeAudioClip()
         val player = AndroidRestSoundPlayer(
             audioGateway = gateway,
-            clipFactory = { clip },
+            clipFactory = { _, _ -> clip },
         )
 
         player.playRestComplete()
@@ -189,7 +189,7 @@ class AndroidRestSoundPlayerTest {
         val clips = mutableListOf<FakeAudioClip>()
         val player = AndroidRestSoundPlayer(
             audioGateway = gateway,
-            clipFactory = { FakeAudioClip().also(clips::add) },
+            clipFactory = { _, _ -> FakeAudioClip().also(clips::add) },
         )
 
         // Nenhum foco é solicitado antes da conclusão do descanso.
@@ -218,7 +218,7 @@ class AndroidRestSoundPlayerTest {
         val clip = FakeAudioClip()
         val player = AndroidRestSoundPlayer(
             audioGateway = gateway,
-            clipFactory = { clip },
+            clipFactory = { _, _ -> clip },
         )
 
         player.playRestComplete()

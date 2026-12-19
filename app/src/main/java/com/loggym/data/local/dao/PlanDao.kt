@@ -55,6 +55,9 @@ interface PlanDao {
     @Query("UPDATE workouts SET name = :name WHERE id = :workoutId")
     suspend fun renameWorkout(workoutId: Long, name: String)
 
+    @Query("UPDATE workouts SET color = :color WHERE id = :workoutId")
+    suspend fun setWorkoutColor(workoutId: Long, color: Int?)
+
     @Query("DELETE FROM workouts WHERE id = :workoutId")
     suspend fun deleteWorkout(workoutId: Long)
 

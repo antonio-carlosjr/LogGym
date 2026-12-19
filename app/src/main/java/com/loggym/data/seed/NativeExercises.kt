@@ -1,6 +1,7 @@
 package com.loggym.data.seed
 
 import com.loggym.domain.model.MuscleGroup
+import com.loggym.domain.model.TrackingType
 import com.loggym.domain.model.MuscleGroup.ABDUCTORS
 import com.loggym.domain.model.MuscleGroup.ABS
 import com.loggym.domain.model.MuscleGroup.ADDUCTORS
@@ -21,6 +22,11 @@ data class NativeExercise(
     val name: String,
     val muscleGroups: Set<MuscleGroup>,
     val description: String,
+    val trackingType: TrackingType = TrackingType.WEIGHT_REPS,
+    /** S16: um lado por vez. */
+    val isUnilateral: Boolean = false,
+    /** S16: versão do catálogo em que o exercício entrou (1 = catálogo original). Nunca muda após publicada. */
+    val catalogVersion: Int = 1,
 )
 
 /**
@@ -30,8 +36,12 @@ data class NativeExercise(
  */
 object NativeExercises {
 
-    private fun ex(key: String, name: String, vararg groups: MuscleGroup, description: String) =
-        NativeExercise(key, name, groups.toSet(), description)
+    /** S16: versão vigente do catálogo; um backup de catálogo mais novo pede atualização do app. */
+    const val CATALOG_VERSION = 2
+
+    private fun ex(key: String, name: String, vararg groups: MuscleGroup, description: String,
+        tracking: TrackingType = TrackingType.WEIGHT_REPS, unilateral: Boolean = false, since: Int = 1) =
+        NativeExercise(key, name, groups.toSet(), description, tracking, unilateral, since)
 
     val all: List<NativeExercise> = listOf(
         // Peito
@@ -68,7 +78,7 @@ object NativeExercises {
         ex("remada_baixa", "Remada baixa na polia", BACK, BICEPS,
             description = "Sentado, puxe o triângulo até o abdômen mantendo o tronco estável."),
         ex("remada_unilateral", "Remada unilateral com halter", BACK, BICEPS,
-            description = "Com um joelho e uma mão no banco, puxe o halter até o quadril."),
+            description = "Com um joelho e uma mão no banco, puxe o halter até o quadril.", unilateral = true),
         ex("remada_cavalinho", "Remada cavalinho", BACK, BICEPS,
             description = "Com o tronco inclinado sobre a barra T, puxe a pegada até o peito."),
         ex("pulldown_bracos_estendidos", "Pulldown com braços estendidos na polia", BACK,
@@ -100,13 +110,13 @@ object NativeExercises {
         ex("rosca_direta", "Rosca direta com barra", BICEPS,
             description = "Em pé, flexione os cotovelos levando a barra até os ombros sem balançar o tronco."),
         ex("rosca_alternada", "Rosca alternada com halteres", BICEPS,
-            description = "Em pé, flexione um braço de cada vez girando a palma para cima durante a subida."),
+            description = "Em pé, flexione um braço de cada vez girando a palma para cima durante a subida.", unilateral = true),
         ex("rosca_martelo", "Rosca martelo", BICEPS, FOREARMS,
             description = "Em pé, flexione os cotovelos com as palmas voltadas uma para a outra."),
         ex("rosca_scott", "Rosca Scott", BICEPS,
             description = "Com os braços apoiados no banco Scott, flexione os cotovelos sem tirar os braços do apoio."),
         ex("rosca_concentrada", "Rosca concentrada", BICEPS,
-            description = "Sentado, com o cotovelo apoiado na coxa, flexione o braço levando o halter ao ombro."),
+            description = "Sentado, com o cotovelo apoiado na coxa, flexione o braço levando o halter ao ombro.", unilateral = true),
         ex("rosca_punho", "Rosca de punho", FOREARMS,
             description = "Com os antebraços apoiados, flexione apenas os punhos levantando a carga."),
 
@@ -128,7 +138,7 @@ object NativeExercises {
         ex("agachamento_frontal", "Agachamento frontal", QUADS, GLUTES,
             description = "Com a barra apoiada na frente dos ombros, agache mantendo o tronco ereto."),
         ex("agachamento_bulgaro", "Agachamento búlgaro", QUADS, GLUTES,
-            description = "Com o pé de trás apoiado num banco, desça o quadril flexionando a perna da frente."),
+            description = "Com o pé de trás apoiado num banco, desça o quadril flexionando a perna da frente.", unilateral = true),
         ex("leg_press", "Leg press 45°", QUADS, GLUTES,
             description = "No leg press, desça a plataforma flexionando os joelhos e empurre sem travar no final."),
         ex("hack", "Agachamento no hack", QUADS, GLUTES,
@@ -173,5 +183,12 @@ object NativeExercises {
             description = "Deitado com os joelhos flexionados, eleve os ombros do chão contraindo o abdômen."),
         ex("elevacao_pernas", "Elevação de pernas", ABS,
             description = "Deitado ou pendurado, eleve as pernas estendidas até formar um ângulo de 90° com o tronco."),
+        // S16 (catálogo v2): exercícios por tempo.
+        ex("prancha", "Prancha", ABS,
+            description = "Apoiado nos antebraços e na ponta dos pés, mantenha o corpo alinhado da cabeça aos calcanhares.",
+            tracking = TrackingType.TIME, since = 2),
+        ex("prancha_lateral", "Prancha lateral", ABS,
+            description = "De lado, apoiado em um antebraço e na lateral do pé, mantenha o quadril elevado e o corpo alinhado.",
+            tracking = TrackingType.TIME, unilateral = true, since = 2),
     )
 }
