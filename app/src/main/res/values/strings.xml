@@ -39,7 +39,6 @@
     <string name="history_empty">Você ainda não finalizou nenhum treino.</string>
     <string name="history_load_error">Não foi possível carregar o histórico. Tente novamente.</string>
     <string name="history_not_found">Treino concluído não encontrado.</string>
-    <string name="history_read_only">Registro somente leitura</string>
     <string name="history_duration">Duração: %1$d min %2$d s</string>
     <string name="history_duration_unknown">Duração não disponível</string>
     <string name="history_summary_title">Resumo</string>
@@ -352,4 +351,63 @@
     <string name="rest_notification_finished_title">Descanso concluído</string>
     <string name="rest_notification_finished_exercise">Pronto para a próxima série de %1$s.</string>
     <string name="rest_notification_finished_generic">Pronto para a próxima série.</string>
+    <!-- S15: histórico com calendário, registro parcial e exclusão -->
+    <string name="partial_record">Registro parcial</string>
+    <string name="partial_record_hint">Conta como dia treinado, mas fica fora das médias e do volume.</string>
+    <string name="partial_badge">Parcial</string>
+    <string name="calendar_previous_month">Mês anterior</string>
+    <string name="calendar_next_month">Próximo mês</string>
+    <string name="calendar_go_today">Ir para o mês atual</string>
+    <string name="calendar_day_trained">com treino</string>
+    <string name="calendar_day_partial">com registro parcial</string>
+    <string name="calendar_day_selected">selecionado</string>
+    <string name="history_month_empty">Nenhum treino neste mês.</string>
+    <string name="history_go_latest">Ir para o último treino</string>
+    <string name="history_clear_day">Mostrar o mês inteiro</string>
+    <string name="history_month_count_partial">%1$s · %2$s</string>
+    <string name="history_mark_partial">Marcar como parcial</string>
+    <string name="history_mark_complete">Marcar como completo</string>
+    <string name="history_marked_partial">Treino marcado como parcial</string>
+    <string name="history_marked_complete">Treino marcado como completo</string>
+    <string name="history_delete">Excluir treino</string>
+    <string name="history_delete_title">Excluir o treino de %1$s?</string>
+    <string name="history_delete_message">Ele sai do histórico e das estatísticas. Não é possível desfazer.</string>
+    <string name="history_delete_confirm">Excluir</string>
+    <string name="history_deleted">Treino excluído</string>
+    <string name="more_actions">Mais ações</string>
+    <string name="duration_hours_minutes">%1$d h %2$02d min</string>
+    <plurals name="history_month_count">
+        <item quantity="one">%d treino</item>
+        <item quantity="other">%d treinos</item>
+    </plurals>
+    <plurals name="history_partial_count">
+        <item quantity="one">%d parcial</item>
+        <item quantity="other">%d parciais</item>
+    </plurals>
+    <plurals name="history_sets">
+        <item quantity="one">%d série</item>
+        <item quantity="other">%d séries</item>
+    </plurals>
+    <plurals name="history_exercises">
+        <item quantity="one">%d exercício</item>
+        <item quantity="other">%d exercícios</item>
+    </plurals>
+    <string name="ui_ok">OK</string>
+    <string name="history_edit">Editar treino</string>
+    <string name="history_edit_title">Editando treino</string>
+    <string name="history_edit_done">Concluir</string>
+    <string name="history_edit_times">Editar horários</string>
+    <string name="history_edit_date">Data</string>
+    <string name="history_edit_start">Início</string>
+    <string name="history_edit_end">Término</string>
+    <string name="history_edit_next_day">(dia seguinte)</string>
+    <string name="history_edit_duration">Duração: %1$s</string>
+    <string name="history_edit_times_invalid">O término não pode ser antes do início.</string>
+    <string name="history_edit_set">Editar série</string>
+    <string name="history_edit_set_title">Série %1$d · %2$s</string>
+    <string name="history_edit_weight_label">Carga (kg)</string>
+    <string name="history_edit_reps_label">Repetições</string>
+    <string name="history_edit_duration_label">Duração (s)</string>
+    <string name="history_edit_remove_set">Remover série</string>
+    <string name="history_edit_last_set">O treino precisa de ao menos uma série. Para apagá-lo, use Excluir treino.</string>
 </resources>

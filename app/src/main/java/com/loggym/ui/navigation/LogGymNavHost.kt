@@ -44,6 +44,7 @@ import com.loggym.ui.settings.SettingsScreen
 import com.loggym.ui.statistics.StatisticsScreen
 
 private const val KEY_HOME_FEEDBACK = "homeFeedbackMessage"
+private const val KEY_HISTORY_FEEDBACK = "historyFeedbackMessage"
 
 @Composable
 fun LogGymNavHost(
@@ -235,10 +236,21 @@ fun LogGymNavHost(
             )
         }
         composable<HistoryRoute> { entry -> RootEntry(entry, locks) {
-            HistoryScreen(onOpenSession = { navController.navigate(HistoryDetailRoute(it)) })
+            val feedback by entry.savedStateHandle.getStateFlow<Int?>(KEY_HISTORY_FEEDBACK, null).collectAsState()
+            HistoryScreen(
+                onOpenSession = { navController.navigate(HistoryDetailRoute(it)) },
+                feedback = feedback,
+                onFeedbackConsumed = { entry.savedStateHandle[KEY_HISTORY_FEEDBACK] = null },
+            )
         } }
-        composable<HistoryDetailRoute> {
-            HistoryDetailScreen(onBack = navigateBack)
+        composable<HistoryDetailRoute> { entry ->
+            HistoryDetailScreen(onBack = navigateBack, onDeleted = {
+                // S15: após excluir, a lista confirma a ação; a rota de detalhe não pode reaparecer.
+                if (navController.currentBackStackEntry == entry) {
+                    navController.previousBackStackEntry?.savedStateHandle?.set(KEY_HISTORY_FEEDBACK, R.string.history_deleted)
+                    navController.popBackStack()
+                }
+            })
         }
         composable<SettingsRoute> { entry -> RootEntry(entry, locks) {
             SettingsScreen()

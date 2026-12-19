@@ -69,11 +69,10 @@ class AutoCompleteAndExerciseHistoryFlowTest {
         val rest = draft().restTimer
         click("Ver histórico de Halter S6")
         waitFor("Histórico de Halter S6")
-        compose.onNodeWithText("Carga: 0 kg").assertExists()
-        compose.onNodeWithText("Repetições: 8").assertExists()
+        compose.waitForDescriptionPart("Carga: 0 kg, Repetições: 8")
         compose.activityRule.scenario.recreate()
         waitFor("Histórico de Halter S6")
-        compose.onNodeWithText("Carga: 0 kg").assertExists()
+        compose.waitForDescriptionPart("Carga: 0 kg")
         click("Fechar histórico")
         waitFor("30 kg"); compose.onNodeWithText("10/8–12").assertExists()
         assertEquals(1, draft().completedSetCount); assertEquals(rest, draft().restTimer)
@@ -94,8 +93,8 @@ class AutoCompleteAndExerciseHistoryFlowTest {
         click("Concluir série"); awaitCount(2)
         click("Finalizar"); click("Finalizar")
         click("Histórico"); click("Misto S6")
-        waitFor("Duração: 46 s")
-        compose.onNodeWithText("Carga: 0 kg").assertExists()
+        compose.waitForDescriptionPart("Duração: 46 s")
+        compose.waitForDescriptionPart("Carga: 0 kg")
     }
     private fun openSet(index: Int, exercise: String) = compose.openSetTile(index, exercise)
     private fun awaitCount(count: Int) { compose.waitUntil(10000) { draft().completedSetCount == count } }

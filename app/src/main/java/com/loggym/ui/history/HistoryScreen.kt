@@ -1,59 +1,250 @@
 package com.loggym.ui.history
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import com.loggym.ui.theme.LogGymSpacing
-import com.loggym.ui.components.LoadingState
-import com.loggym.ui.components.EmptyState
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.loggym.R
-import com.loggym.ui.util.formatSessionDate
+import com.loggym.domain.logic.SessionMetrics
+import com.loggym.domain.logic.TrainingDays
+import com.loggym.domain.model.SessionSummary
+import com.loggym.ui.components.EmptyState
+import com.loggym.ui.components.LoadingState
+import com.loggym.ui.components.LogGymCardDefaults
+import com.loggym.ui.components.OperationError
+import com.loggym.ui.components.TrainingMonthCalendar
+import com.loggym.ui.theme.LogGymSpacing
+import com.loggym.ui.util.formatDayMonth
 import com.loggym.ui.util.sessionDurationSeconds
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 
+private val PtBr: Locale = Locale.forLanguageTag("pt-BR")
+private val SelectedDayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", PtBr)
+
+/**
+ * S15: histórico navegado pelo calendário do mês. Lista compacta (uma linha por treino) com data,
+ * divisão e métricas; toque abre o detalhe, toque longo oferece marcar parcial ou excluir.
+ */
 @Composable
-fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = hiltViewModel()) {
+fun HistoryScreen(
+    onOpenSession: (Long) -> Unit,
+    feedback: Int? = null,
+    onFeedbackConsumed: () -> Unit = {},
+    viewModel: HistoryViewModel = hiltViewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    Scaffold(topBar = { HistoryTopBar(stringResource(R.string.history_title), showBack = false) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(LogGymSpacing.screen),
-            verticalArrangement = Arrangement.spacedBy(LogGymSpacing.medium)) {
+    val dialog by viewModel.dialog.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val failed by viewModel.operationFailed.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(feedback) { feedback?.let { viewModel.showMessage(it); onFeedbackConsumed() } }
+    val messageText = message?.let { stringResource(it) }
+    LaunchedEffect(messageText) {
+        if (messageText != null) { viewModel.messageShown(); snackbar.showSnackbar(messageText) }
+    }
+    Scaffold(
+        topBar = { HistoryTopBar(stringResource(R.string.history_title), showBack = false) },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding).testTag("history-list"),
+            contentPadding = PaddingValues(horizontal = LogGymSpacing.screen, vertical = LogGymSpacing.small),
+            verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small),
+        ) {
             when {
-                state.isLoading -> item { LoadingState() }
-                state.failed -> item { HistoryError(viewModel::retry) }
-                state.sessions.isEmpty() -> item { EmptyState(stringResource(R.string.history_empty)) }
-            }
-            items(state.sessions, key = { it.id }) { session ->
-                ElevatedCard(onClick = { onOpenSession(session.id) }, modifier = Modifier.fillMaxWidth(),
-                    colors = com.loggym.ui.components.LogGymCardDefaults.colors(), elevation = com.loggym.ui.components.LogGymCardDefaults.elevation()) {
-                    Column(Modifier.padding(LogGymSpacing.screen), verticalArrangement = Arrangement.spacedBy(LogGymSpacing.extraSmall)) {
-                        Text(session.workoutName, style = MaterialTheme.typography.titleMedium)
-                        Text(session.planName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(session.startedAt.formatSessionDate(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(historyDuration(sessionDurationSeconds(session.startedAt, session.finishedAt)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                state.isLoading -> item(key = "loading") { LoadingState() }
+                state.failed -> item(key = "error") { HistoryError(viewModel::retry) }
+                state.sessions.isEmpty() -> item(key = "empty") { EmptyState(stringResource(R.string.history_empty)) }
+                else -> {
+                    item(key = "calendar") {
+                        TrainingMonthCalendar(
+                            month = state.month, days = state.days, today = state.today, selected = state.selectedDate,
+                            canGoBack = state.canGoBack, canGoForward = state.canGoForward,
+                            onPrevious = viewModel::previousMonth, onNext = viewModel::nextMonth,
+                            onTitleClick = viewModel::goToToday, onSelect = viewModel::selectDate,
+                        )
+                    }
+                    // Mês vazio: a mensagem abaixo já informa; a contagem "0 treinos" seria redundante.
+                    if (state.visible.isNotEmpty() || state.selectedDate != null) item(key = "section") {
+                        HistorySectionHeader(state, viewModel::clearDate)
+                    }
+                    if (state.visible.isEmpty()) item(key = "month-empty") {
+                        Column(verticalArrangement = Arrangement.spacedBy(LogGymSpacing.extraSmall)) {
+                            EmptyState(stringResource(R.string.history_month_empty), Modifier.padding(top = 0.dp))
+                            val latest = state.latestMonth
+                            if (latest != null && latest != state.month) {
+                                TextButton(onClick = { viewModel.showMonth(latest) }, modifier = Modifier.testTag("history-go-latest")) {
+                                    Text(stringResource(R.string.history_go_latest))
+                                }
+                            }
+                        }
+                    } else item(key = "rows-${state.month}-${state.selectedDate}") {
+                        OutlinedCard(Modifier.fillMaxWidth(), colors = LogGymCardDefaults.colors()) {
+                            state.visible.forEachIndexed { index, session ->
+                                if (index > 0) HorizontalDivider(Modifier.padding(start = 72.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant)
+                                HistoryRow(session, enabled = !busy, onOpen = { onOpenSession(session.id) },
+                                    onTogglePartial = { viewModel.togglePartial(session) },
+                                    onDelete = { viewModel.requestDelete(session) })
+                            }
+                        }
                     }
                 }
             }
         }
     }
+    (dialog as? HistorySessionDialog.ConfirmDelete)?.let { confirm ->
+        DeleteSessionDialog(confirm.session.startedAt, busy, viewModel::confirmDelete, viewModel::dismissDialog)
+    }
+    if (failed) OperationError(viewModel::dismissError)
+}
+
+@Composable
+private fun HistorySectionHeader(state: HistoryUiState, onClearDate: () -> Unit) {
+    val selected = state.selectedDate
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (selected != null) {
+            InputChip(
+                selected = true,
+                onClick = onClearDate,
+                label = { Text(SelectedDayFormat.format(selected).replaceFirstChar { it.titlecase(PtBr) }) },
+                trailingIcon = { Icon(Icons.Filled.Close, stringResource(R.string.history_clear_day), Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("history-day-filter"),
+            )
+        } else {
+            val partial = state.visible.count { it.isPartial }
+            val count = pluralStringResource(R.plurals.history_month_count, state.visible.size, state.visible.size)
+            Text(
+                if (partial > 0) stringResource(R.string.history_month_count_partial, count,
+                    pluralStringResource(R.plurals.history_partial_count, partial, partial)) else count,
+                Modifier.semantics { heading() }.testTag("history-month-count"),
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HistoryRow(session: SessionSummary, enabled: Boolean, onOpen: () -> Unit, onTogglePartial: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val date = TrainingDays.dayOf(session.startedAt, ZoneId.systemDefault())
+    val meta = historyMeta(session)
+    val partialLabel = stringResource(R.string.partial_badge)
+    val togglePartialLabel = stringResource(if (session.isPartial) R.string.history_mark_complete else R.string.history_mark_partial)
+    val deleteLabel = stringResource(R.string.history_delete)
+    Box {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 68.dp)
+                .combinedClickable(enabled = enabled, onClick = onOpen, onLongClick = { menu = true })
+                .padding(horizontal = LogGymSpacing.medium, vertical = LogGymSpacing.small)
+                .testTag("history-row-${session.id}")
+                .semantics(mergeDescendants = true) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(togglePartialLabel) { onTogglePartial(); true },
+                        CustomAccessibilityAction(deleteLabel) { onDelete(); true },
+                    )
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LogGymSpacing.medium),
+        ) {
+            DateBlock(date)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(session.workoutName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (session.isPartial) PartialBadge(partialLabel)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text(togglePartialLabel) }, onClick = { menu = false; onTogglePartial() })
+            DropdownMenuItem(text = { Text(deleteLabel, color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete() })
+        }
+    }
+}
+
+@Composable
+private fun DateBlock(date: LocalDate) {
+    Column(Modifier.width(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT_STANDALONE, PtBr).take(3).uppercase(PtBr),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+internal fun PartialBadge(label: String = stringResource(R.string.partial_badge)) {
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.testTag("partial-badge")) {
+        Text(label, Modifier.padding(horizontal = LogGymSpacing.small, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** "Plano · 52 min · 18 séries · 4.250 kg": ausentes são omitidos, nunca exibidos como zero. */
+@Composable
+internal fun historyMeta(session: SessionSummary): String {
+    val parts = mutableListOf<String>()
+    if (session.planName.isNotBlank()) parts += session.planName.trim()
+    sessionDurationSeconds(session.startedAt, session.finishedAt)?.let { parts += compactDuration(it) }
+    if (session.completedSetCount > 0) parts += pluralStringResource(R.plurals.history_sets, session.completedSetCount, session.completedSetCount)
+    session.volumeKg?.let { parts += SessionMetrics.formatVolumeKg(it) }
+    return parts.joinToString(" · ")
+}
+
+@Composable
+internal fun compactDuration(seconds: Long): String = when {
+    seconds < 60 -> stringResource(R.string.history_summary_seconds, seconds.toInt())
+    seconds < 3600 -> stringResource(R.string.history_summary_minutes, ((seconds + 30) / 60).toInt())
+    else -> stringResource(R.string.duration_hours_minutes, (seconds / 3600).toInt(), ((seconds % 3600) / 60).toInt())
+}
+
+@Composable
+internal fun DeleteSessionDialog(startedAt: java.time.Instant, busy: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val day = startedAt.formatDayMonth()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("delete-session-dialog"),
+        title = { Text(stringResource(R.string.history_delete_title, day)) },
+        text = { Text(stringResource(R.string.history_delete_message)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !busy, modifier = Modifier.testTag("delete-session-confirm")) {
+                Text(stringResource(R.string.history_delete_confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.ui_cancelar)) } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HistoryTopBar(title: String, onBack: () -> Unit = {}, showBack: Boolean = true) {
+internal fun HistoryTopBar(title: String, onBack: () -> Unit = {}, showBack: Boolean = true, actions: @Composable RowScope.() -> Unit = {}) {
     TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }, navigationIcon = {
         if (showBack) IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
         }
-    })
+    }, actions = actions)
 }
 
 @Composable

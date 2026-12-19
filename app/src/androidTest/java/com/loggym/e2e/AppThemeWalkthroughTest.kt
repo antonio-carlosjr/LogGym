@@ -72,7 +72,7 @@ class AppThemeWalkthroughTest {
         click("Novo exercício"); waitFor("Nome"); capture("06-exercise-create"); click("Cancelar")
         tab("statistics"); waitFor("Resumo"); capture("06b-statistics")
         tab("history"); waitFor("Força e estabilidade"); capture("07-history")
-        click("Força e estabilidade"); waitFor("Registro somente leitura"); capture("08-history-detail"); back()
+        click("Força e estabilidade"); waitFor("Detalhes do treino"); capture("08-history-detail"); back()
         tab("settings"); waitFor("Aparência"); capture("09-settings")
         compose.scrollToNode("Backup e restauração"); capture("10-backup")
         click("Sobre backup e restauração"); capture("11-backup-info"); click("Entendi")
