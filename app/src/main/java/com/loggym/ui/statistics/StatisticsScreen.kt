@@ -43,8 +43,9 @@ fun StatisticsScreen(
                 state.overview == null -> item(key = "empty") {
                     EmptyState(stringResource(R.string.statistics_empty))
                 }
-                else -> item(key = "summary") {
-                    HistorySummary(state.overview!!)
+                else -> {
+                    state.activity?.let { activity -> item(key = "activity") { ActivityCard(activity) } }
+                    item(key = "summary") { HistorySummary(state.overview!!) }
                 }
             }
         }

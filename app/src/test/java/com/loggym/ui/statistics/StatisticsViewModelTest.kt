@@ -29,7 +29,7 @@ class StatisticsViewModelTest {
     @After fun close() { models.clear() }
 
     @Test fun overviewIsAbsentWithoutSessionsAndFollowsHistoryChanges() = runTest {
-        val vm = models.retain(StatisticsViewModel(repository, clock))
+        val vm = models.retain(StatisticsViewModel(repository, clock, java.time.ZoneOffset.UTC))
         assertNull(vm.uiState.awaitFirst { !it.isLoading }.overview)
         val recent = SessionSummary(1, "Plano", "A", now.minusSeconds(3_600), now.minusSeconds(1_800))
         val old = SessionSummary(2, "Plano", "B", now.minus(Duration.ofDays(20)), null)
@@ -46,7 +46,7 @@ class StatisticsViewModelTest {
 
     @Test fun retryRecoversFromLoadFailure() = runTest {
         repository.fail = true
-        val vm = models.retain(StatisticsViewModel(repository, clock))
+        val vm = models.retain(StatisticsViewModel(repository, clock, java.time.ZoneOffset.UTC))
         val failed = vm.uiState.awaitFirst { it.failed }
         assertNull(failed.overview)
         repository.fail = false

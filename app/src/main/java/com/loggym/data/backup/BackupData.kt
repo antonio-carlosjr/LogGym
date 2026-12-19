@@ -33,9 +33,12 @@ internal object BackupData {
     }
     fun insert(db: SupportSQLiteDatabase, row: BackupRow) {
         val columns = BackupColumns.all.getValue(row.table)
-        require(row.values.keys == columns.map { it.name }.toSet()) { "Campos inválidos em ${row.table}" }
+        // Colunas da versão do arquivo são obrigatórias; colunas conhecidas posteriores são opcionais e,
+        // ausentes, recebem o default declarado. Nomes fora da whitelist continuam rejeitados.
+        val required = columns.filter { it.since <= maxOf(row.version, 2) }.map { it.name }.toSet()
+        require(row.values.keys.containsAll(required) && columns.map { it.name }.containsAll(row.values.keys)) { "Campos inválidos em ${row.table}" }
         val values: List<Any?> = columns.map { column ->
-            val value = row.values.getValue(column.name)
+            val value = row.values[column.name] ?: requireNotNull(column.default)
             if (value == JsonNull) { require(column.nullable); null }
             else {
                 val primitive = value.jsonPrimitive
@@ -46,13 +49,13 @@ internal object BackupData {
                 }
             }
         }
-        fun long(name: String) = row.values[name]?.jsonPrimitive?.longOrNull
+        fun long(name: String) = (row.values[name] ?: columns.firstOrNull { it.name == name }?.default)?.jsonPrimitive?.longOrNull
         require(long("id")!! > 0 && long("id")!! < Long.MAX_VALUE)
         listOf("position", "rep_min").forEach { key -> require(long(key) == null || long(key)!! in 0..Int.MAX_VALUE.toLong()) }
         listOf("target_sets", "rep_max", "target_duration_seconds", "duration_seconds").forEach { key ->
             require(long(key) == null || long(key)!! in 1..Int.MAX_VALUE.toLong())
         }
-        listOf("is_active", "is_custom", "is_completed").forEach { key -> require(long(key) == null || long(key)!! in 0L..1L) }
+        listOf("is_active", "is_custom", "is_completed", "is_partial").forEach { key -> require(long(key) == null || long(key)!! in 0L..1L) }
         listOf("plan_id", "workout_id", "exercise_id", "session_id", "session_exercise_id", "source_plan_id", "source_workout_id").forEach { key ->
             require(long(key) == null || long(key)!! > 0)
         }
@@ -81,7 +84,7 @@ internal object BackupData {
         require(count("SELECT COUNT(*) FROM pragma_foreign_key_check") == 0L) { "Relacionamentos inválidos" }
         require(count("SELECT COUNT(*) FROM plans WHERE is_active=1") <= 1)
         require(count("SELECT COUNT(*) FROM sessions WHERE status='DRAFT'") <= 1)
-        require(count("SELECT COUNT(*) FROM sessions WHERE status NOT IN ('DRAFT','COMPLETED') OR (status='DRAFT' AND finished_at IS NOT NULL) OR (status='COMPLETED' AND (finished_at IS NULL OR finished_at<started_at OR rest_started_at IS NOT NULL OR rest_ends_at IS NOT NULL)) OR (rest_started_at IS NULL)!=(rest_ends_at IS NULL) OR rest_ends_at<rest_started_at OR (rest_ends_at-rest_started_at)>600000") == 0L)
+        require(count("SELECT COUNT(*) FROM sessions WHERE status NOT IN ('DRAFT','COMPLETED') OR (status='DRAFT' AND (finished_at IS NOT NULL OR is_partial<>0)) OR (status='COMPLETED' AND (finished_at IS NULL OR finished_at<started_at OR rest_started_at IS NOT NULL OR rest_ends_at IS NOT NULL)) OR (rest_started_at IS NULL)!=(rest_ends_at IS NULL) OR rest_ends_at<rest_started_at OR (rest_ends_at-rest_started_at)>600000") == 0L)
         require(count("SELECT COUNT(*) FROM sessions s WHERE s.status='COMPLETED' AND NOT EXISTS (SELECT 1 FROM session_exercises e JOIN session_sets ss ON ss.session_exercise_id=e.id WHERE e.session_id=s.id AND ss.is_completed=1)") == 0L)
         require(count("SELECT COUNT(*) FROM session_sets ss JOIN session_exercises e ON ss.session_exercise_id=e.id JOIN sessions s ON e.session_id=s.id WHERE s.status='COMPLETED' AND ss.is_completed=0") == 0L)
         for ((table, parent) in listOf("workouts" to "plan_id", "workout_exercises" to "workout_id", "session_exercises" to "session_id", "session_sets" to "session_exercise_id")) {

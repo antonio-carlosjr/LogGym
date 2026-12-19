@@ -44,4 +44,15 @@ class HistoryStatisticsTest {
         assertEquals(7L, HistoryStatistics.overview(sessions, now).lastSession?.id)
         assertEquals(7L, HistoryStatistics.overview(sessions.reversed(), now).lastSession?.id)
     }
+
+    /** S15: parcial conta presença (total, janelas, último), mas não entra na duração média. */
+    @Test fun partialSessionsCountPresenceButNotAverageDuration() {
+        val complete = session(1, now.minusSeconds(7_200), seconds = 3_000)
+        val partial = session(2, now.minusSeconds(600), seconds = 300).copy(isPartial = true)
+        val overview = HistoryStatistics.overview(listOf(complete, partial), now)
+        assertEquals(2, overview.completedCount); assertEquals(2, overview.lastSevenDays)
+        assertEquals(3_000L, overview.averageDurationSeconds)
+        assertEquals(2L, overview.lastSession!!.id)
+        assertNull(HistoryStatistics.overview(listOf(partial), now).averageDurationSeconds)
+    }
 }

@@ -46,5 +46,31 @@ fun Instant.formatDay(zone: ZoneId = ZoneId.systemDefault()): String =
 fun Instant.formatSessionDate(zone: ZoneId = ZoneId.systemDefault()): String =
     DATE_TIME_FORMATTER.withZone(zone).format(this)
 
+/** S15: "16/12". */
+fun Instant.formatDayMonth(zone: ZoneId = ZoneId.systemDefault()): String =
+    DAY_MONTH_FORMATTER.withZone(zone).format(this)
+
+private val WEEKDAY_DAY_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("EEE, d MMM yyyy", java.util.Locale.forLanguageTag("pt-BR"))
+
+/** S15: "Ter, 16 dez 2026 · 18:02–18:54" (fim omitido quando ausente). */
+fun sessionWhen(startedAt: Instant, finishedAt: Instant?, zone: ZoneId = ZoneId.systemDefault()): String {
+    val start = startedAt.atZone(zone)
+    val day = WEEKDAY_DAY_FORMATTER.format(start).replace(".", "").replaceFirstChar { it.titlecase() }
+    val end = finishedAt?.atZone(zone)?.let { "–" + TIME_FORMATTER.format(it) }.orEmpty()
+    return "$day · ${TIME_FORMATTER.format(start)}$end"
+}
+
 fun sessionDurationSeconds(startedAt: Instant, finishedAt: Instant?): Long? =
     finishedAt?.let { Duration.between(startedAt, it).takeUnless { duration -> duration.isNegative }?.seconds }
+
+/**
+ * S15: valor compacto de uma série no histórico: "60 kg × 10", "— × 8" (carga ausente), "45 s".
+ * Ausente vira "—" e nunca é confundido com zero.
+ */
+fun historySetValue(weightKg: Double?, reps: Int?, durationSeconds: Int?, type: com.loggym.domain.model.TrackingType): String =
+    if (type == com.loggym.domain.model.TrackingType.TIME) durationSeconds?.let { "$it s" } ?: "—"
+    else {
+        val weight = weightKg?.let { "${com.loggym.domain.logic.WeightFormat.format(it)} kg" } ?: "—"
+        "$weight × ${reps ?: "—"}"
+    }

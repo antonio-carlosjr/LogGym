@@ -117,7 +117,7 @@ class SessionFeedbackTest {
             controller?.onRestCleared(sessionId)
         }
 
-        override suspend fun finishSession(sessionId: Long): FinishSessionResult {
+        override suspend fun finishSession(sessionId: Long, partial: Boolean): FinishSessionResult {
             draft.value = null
             controller?.onRestCleared(sessionId)
             return FinishSessionResult.Finished

@@ -45,6 +45,21 @@ internal fun ComposeTestRule.waitForNode(text: String, timeoutMillis: Long = 15_
     }
 }
 
+/**
+ * S15: séries do histórico expõem uma descrição única ("Série 1, Carga: 0 kg, Repetições: 8");
+ * aguarda um trecho dela, rolando listas quando necessário.
+ */
+internal fun ComposeTestRule.waitForDescriptionPart(part: String, timeoutMillis: Long = 15_000) {
+    val matcher = hasContentDescription(part, substring = true)
+    waitUntil(timeoutMillis) {
+        onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() || run {
+            val scrollables = onAllNodes(hasScrollAction())
+            repeat(scrollables.fetchSemanticsNodes().size) { index -> runCatching { scrollables[index].performScrollToNode(matcher) } }
+            onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+}
+
 /** Aguarda o elemento clicável (excluindo campos de texto), rola até ele e realiza o toque. */
 internal fun ComposeTestRule.clickNode(text: String, timeoutMillis: Long = 15_000) {
     waitForNode(text, timeoutMillis)

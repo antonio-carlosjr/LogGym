@@ -53,6 +53,62 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE status = 'COMPLETED' ORDER BY started_at DESC")
     fun observeCompletedSessions(): Flow<List<SessionEntity>>
 
+    /**
+     * S15: linha do histórico com agregados. O volume soma apenas séries concluídas de carga/repetições
+     * com ambos os valores preenchidos; SUM sem contribuições resulta em NULL (distinto de 0).
+     */
+    @Query("""
+        SELECT s.id AS id, s.plan_name AS planName, s.workout_name AS workoutName, s.started_at AS startedAt,
+            s.finished_at AS finishedAt, s.is_partial AS isPartial,
+            (SELECT COUNT(*) FROM session_exercises se WHERE se.session_id = s.id) AS exerciseCount,
+            (SELECT COUNT(*) FROM session_sets ss INNER JOIN session_exercises se ON se.id = ss.session_exercise_id
+                WHERE se.session_id = s.id AND ss.is_completed = 1) AS completedSets,
+            (SELECT SUM(ss.weight_kg * ss.reps) FROM session_sets ss INNER JOIN session_exercises se ON se.id = ss.session_exercise_id
+                WHERE se.session_id = s.id AND ss.is_completed = 1 AND se.tracking_type = 'WEIGHT_REPS'
+                AND ss.weight_kg IS NOT NULL AND ss.reps IS NOT NULL) AS volumeKg
+        FROM sessions s WHERE s.status = 'COMPLETED' ORDER BY s.started_at DESC, s.id DESC
+    """)
+    fun observeHistoryRows(): Flow<List<SessionHistoryRow>>
+
+    /** S15: exclusão restrita a sessões concluídas; exercícios e séries saem por CASCADE. */
+    @Query("DELETE FROM sessions WHERE id = :sessionId AND status = 'COMPLETED'")
+    suspend fun deleteCompleted(sessionId: Long): Int
+
+    /** S15: correção de horários de um treino concluído. */
+    @Query("UPDATE sessions SET started_at = :startedAt, finished_at = :finishedAt WHERE id = :sessionId AND status = 'COMPLETED'")
+    suspend fun updateCompletedTimes(sessionId: Long, startedAt: Instant, finishedAt: Instant): Int
+
+    @Query("""
+        SELECT COUNT(*) FROM session_exercises se INNER JOIN sessions s ON s.id = se.session_id
+        WHERE se.id = :sessionExerciseId AND s.status = 'COMPLETED'
+    """)
+    suspend fun countCompletedExercise(sessionExerciseId: Long): Int
+
+    /** S15: edição de valores de série em treino concluído; a série continua concluída. */
+    @Query("""
+        UPDATE session_sets SET weight_kg = :weightKg, reps = :reps, duration_seconds = :durationSeconds
+        WHERE id = :setId AND session_exercise_id IN (
+            SELECT se.id FROM session_exercises se INNER JOIN sessions s ON s.id = se.session_id WHERE s.status = 'COMPLETED'
+        )
+    """)
+    suspend fun updateCompletedSetValues(setId: Long, weightKg: Double?, reps: Int?, durationSeconds: Int?): Int
+
+    @Query("SELECT COALESCE(MAX(position) + 1, 0) FROM session_sets WHERE session_exercise_id = :sessionExerciseId")
+    suspend fun nextSetPosition(sessionExerciseId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM session_sets WHERE session_exercise_id = :sessionExerciseId")
+    suspend fun countSets(sessionExerciseId: Long): Int
+
+    @Query("DELETE FROM session_sets WHERE id = :setId")
+    suspend fun deleteSet(setId: Long): Int
+
+    @Query("DELETE FROM session_exercises WHERE id = :sessionExerciseId")
+    suspend fun deleteSessionExercise(sessionExerciseId: Long): Int
+
+    /** S15: apenas o metadado muda; as séries do histórico permanecem imutáveis. */
+    @Query("UPDATE sessions SET is_partial = :partial WHERE id = :sessionId AND status = 'COMPLETED'")
+    suspend fun updatePartial(sessionId: Long, partial: Boolean): Int
+
     @Transaction
     @Query("SELECT * FROM sessions WHERE id = :sessionId")
     fun observeSession(sessionId: Long): Flow<SessionWithExercises?>
@@ -247,14 +303,27 @@ interface SessionDao {
     @Query(
         """
         UPDATE sessions
-        SET status = 'COMPLETED', finished_at = :finishedAt, rest_started_at = NULL, rest_ends_at = NULL
+        SET status = 'COMPLETED', finished_at = :finishedAt, rest_started_at = NULL, rest_ends_at = NULL,
+            is_partial = :partial
         WHERE id = :sessionId AND status = 'DRAFT'
         """,
     )
-    suspend fun markCompleted(sessionId: Long, finishedAt: Instant): Int
+    suspend fun markCompleted(sessionId: Long, finishedAt: Instant, partial: Boolean = false): Int
 
     @Query("DELETE FROM sessions WHERE id = :sessionId AND status = 'DRAFT'")
     suspend fun deleteDraft(sessionId: Long): Int
 }
 
 data class ExerciseHistoryStatsRow(val sessionCount: Int, val lastStartedAt: Instant?)
+
+data class SessionHistoryRow(
+    val id: Long,
+    val planName: String,
+    val workoutName: String,
+    val startedAt: Instant,
+    val finishedAt: Instant?,
+    val isPartial: Boolean,
+    val exerciseCount: Int,
+    val completedSets: Int,
+    val volumeKg: Double?,
+)

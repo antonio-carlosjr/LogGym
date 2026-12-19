@@ -3,47 +3,267 @@ package com.loggym.ui.history
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.loggym.R
+import com.loggym.domain.backup.PersistenceCoordinator
+import com.loggym.domain.logic.TrainingDayStatus
+import com.loggym.domain.logic.TrainingDays
 import com.loggym.domain.model.Session
 import com.loggym.domain.model.SessionStatus
 import com.loggym.domain.model.SessionSummary
 import com.loggym.domain.repository.SessionRepository
+import com.loggym.ui.util.UiOperation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
+import java.time.Clock
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import javax.inject.Inject
 
-data class HistoryUiState(val isLoading: Boolean = true, val sessions: List<SessionSummary> = emptyList(), val failed: Boolean = false)
+/**
+ * S15: histórico navegado por mês. O calendário mostra os dias treinados; a lista exibe os treinos do mês
+ * visível ou, com um dia selecionado, apenas os daquele dia.
+ */
+data class HistoryUiState(
+    val isLoading: Boolean = true,
+    val sessions: List<SessionSummary> = emptyList(),
+    val failed: Boolean = false,
+    val today: LocalDate = LocalDate.of(1970, 1, 1),
+    val month: YearMonth = YearMonth.from(LocalDate.of(1970, 1, 1)),
+    val monthRange: ClosedRange<YearMonth> = month..month,
+    val days: Map<LocalDate, TrainingDayStatus> = emptyMap(),
+    val selectedDate: LocalDate? = null,
+    val visible: List<SessionSummary> = emptyList(),
+    /** Mês do treino mais recente, oferecido quando o mês visível está vazio. */
+    val latestMonth: YearMonth? = null,
+) {
+    val canGoBack: Boolean get() = month > monthRange.start
+    val canGoForward: Boolean get() = month < monthRange.endInclusive
+}
+
+/** Ações secundárias sobre um treino concluído, compartilhadas por lista e detalhe. */
+sealed interface HistorySessionDialog {
+    data class ConfirmDelete(val session: SessionSummary) : HistorySessionDialog
+}
+
+private const val KEY_MONTH = "historyMonth"
+private const val KEY_DAY = "historyDay"
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HistoryViewModel @Inject constructor(private val repository: SessionRepository) : ViewModel() {
+class HistoryViewModel @Inject constructor(
+    private val repository: SessionRepository,
+    private val savedState: SavedStateHandle,
+    private val clock: Clock,
+    private val zone: ZoneId,
+    persistence: PersistenceCoordinator,
+) : ViewModel() {
+    private val operations = UiOperation(viewModelScope, persistence)
+    val busy = operations.busy
+    val operationFailed = operations.failed
+    fun dismissError() = operations.dismissError()
+
     private val refresh = MutableStateFlow(0)
-    val uiState: StateFlow<HistoryUiState> = refresh.flatMapLatest {
-        repository.observeHistory().map { sessions ->
-            HistoryUiState(isLoading = false, sessions = sessions)
+    private val month = savedState.getStateFlow<String?>(KEY_MONTH, null)
+    private val day = savedState.getStateFlow<String?>(KEY_DAY, null)
+
+    private val _dialog = MutableStateFlow<HistorySessionDialog?>(null)
+    val dialog: StateFlow<HistorySessionDialog?> = _dialog.asStateFlow()
+    private val _message = MutableStateFlow<Int?>(null)
+    val message: StateFlow<Int?> = _message.asStateFlow()
+
+    private val history: Flow<Result<List<SessionSummary>>?> = refresh.flatMapLatest {
+        repository.observeHistory().map<List<SessionSummary>, Result<List<SessionSummary>>?> { Result.success(it) }
+            .onStart { emit(null) }
+            .catch { emit(Result.failure(it)) }
+    }
+
+    val uiState: StateFlow<HistoryUiState> = combine(history, month, day) { result, monthKey, dayKey ->
+        val today = LocalDate.now(clock.withZone(zone))
+        when {
+            result == null -> HistoryUiState(today = today, month = YearMonth.from(today))
+            result.isFailure -> HistoryUiState(isLoading = false, failed = true, today = today, month = YearMonth.from(today))
+            else -> build(result.getOrThrow(), today, monthKey, dayKey)
         }
-            .onStart { emit(HistoryUiState()) }
-            .catch { emit(HistoryUiState(isLoading = false, failed = true)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUiState())
+
+    private fun build(sessions: List<SessionSummary>, today: LocalDate, monthKey: String?, dayKey: String?): HistoryUiState {
+        val range = TrainingDays.monthRange(sessions, today, zone)
+        val requested = monthKey?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: YearMonth.from(today)
+        val visibleMonth = requested.coerceIn(range.start, range.endInclusive)
+        val days = TrainingDays.statuses(sessions, zone)
+        // Um dia excluído (ou fora do mês) deixa de filtrar a lista.
+        val selected = dayKey?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?.takeIf { it in days && YearMonth.from(it) == visibleMonth }
+        val visible = if (selected != null) TrainingDays.onDay(sessions, selected, zone)
+            else TrainingDays.inMonth(sessions, visibleMonth, zone)
+        return HistoryUiState(
+            isLoading = false,
+            sessions = sessions,
+            today = today,
+            month = visibleMonth,
+            monthRange = range,
+            days = days,
+            selectedDate = selected,
+            visible = visible,
+            latestMonth = sessions.firstOrNull()?.let { YearMonth.from(TrainingDays.dayOf(it.startedAt, zone)) },
+        )
+    }
+
     fun retry() { refresh.update { it + 1 } }
+
+    fun showMonth(target: YearMonth) {
+        val range = uiState.value.monthRange
+        savedState[KEY_MONTH] = target.coerceIn(range.start, range.endInclusive).toString()
+        savedState[KEY_DAY] = null
+    }
+
+    fun previousMonth() = showMonth(uiState.value.month.minusMonths(1))
+    fun nextMonth() = showMonth(uiState.value.month.plusMonths(1))
+    fun goToToday() = showMonth(YearMonth.from(uiState.value.today))
+
+    /** Tocar no dia selecionado limpa o filtro; dias sem treino não filtram. */
+    fun selectDate(date: LocalDate) {
+        val state = uiState.value
+        if (date !in state.days) return
+        savedState[KEY_MONTH] = YearMonth.from(date).toString()
+        savedState[KEY_DAY] = if (state.selectedDate == date) null else date.toString()
+    }
+
+    fun clearDate() { savedState[KEY_DAY] = null }
+
+    fun togglePartial(session: SessionSummary) {
+        operations.launch {
+            check(repository.setSessionPartial(session.id, !session.isPartial))
+            _message.value = if (session.isPartial) R.string.history_marked_complete else R.string.history_marked_partial
+        }
+    }
+
+    fun requestDelete(session: SessionSummary) { if (!busy.value) _dialog.value = HistorySessionDialog.ConfirmDelete(session) }
+    fun dismissDialog() { if (!busy.value) _dialog.value = null }
+
+    fun confirmDelete() {
+        val target = (_dialog.value as? HistorySessionDialog.ConfirmDelete)?.session ?: return
+        operations.launch {
+            check(repository.deleteCompletedSession(target.id))
+            _dialog.value = null
+            _message.value = R.string.history_deleted
+        }
+    }
+
+    fun showMessage(messageRes: Int) { _message.value = messageRes }
+    fun messageShown() { _message.value = null }
 }
 
-data class HistoryDetailUiState(val isLoading: Boolean = true, val session: Session? = null, val failed: Boolean = false)
+data class HistoryDetailUiState(
+    val isLoading: Boolean = true,
+    val session: Session? = null,
+    val failed: Boolean = false,
+    /** S15: verdadeiro após excluir; a tela volta à lista. */
+    val deleted: Boolean = false,
+)
+
+/** S15: diálogos e folhas do modo de edição do treino concluído. */
+sealed interface HistoryEditDialog {
+    data object Times : HistoryEditDialog
+    data class EditSet(val setId: Long, val error: Int? = null) : HistoryEditDialog
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HistoryDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: SessionRepository,
+    persistence: PersistenceCoordinator,
 ) : ViewModel() {
     private val sessionId: Long = checkNotNull(savedStateHandle["sessionId"])
+    private val operations = UiOperation(viewModelScope, persistence)
+    val busy = operations.busy
+    val operationFailed = operations.failed
+    fun dismissError() = operations.dismissError()
+
     private val refresh = MutableStateFlow(0)
-    val uiState: StateFlow<HistoryDetailUiState> = refresh.flatMapLatest {
+    private val deleted = MutableStateFlow(false)
+    private val _confirmDelete = MutableStateFlow(false)
+    val confirmDelete: StateFlow<Boolean> = _confirmDelete.asStateFlow()
+
+    /** S15: modo de edição (horários e séries); cada alteração é gravada imediatamente. */
+    val editing: StateFlow<Boolean> = savedStateHandle.getStateFlow("historyEditing", false)
+    private val handle = savedStateHandle
+    private val _editDialog = MutableStateFlow<HistoryEditDialog?>(null)
+    val editDialog: StateFlow<HistoryEditDialog?> = _editDialog.asStateFlow()
+    private val _message = MutableStateFlow<Int?>(null)
+    val message: StateFlow<Int?> = _message.asStateFlow()
+    fun messageShown() { _message.value = null }
+
+    val uiState: StateFlow<HistoryDetailUiState> = combine(refresh.flatMapLatest {
         repository.observeSession(sessionId).map { session ->
             // Uma rota restaurada não pode expor um rascunho como histórico (RF-117).
             HistoryDetailUiState(isLoading = false, session = session?.takeIf { it.status == SessionStatus.COMPLETED })
         }.onStart { emit(HistoryDetailUiState()) }
             .catch { emit(HistoryDetailUiState(isLoading = false, failed = true)) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryDetailUiState())
+    }, deleted) { state, isDeleted -> state.copy(deleted = isDeleted) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryDetailUiState())
+
     fun retry() { refresh.update { it + 1 } }
+
+    fun togglePartial() {
+        val session = uiState.value.session ?: return
+        operations.launch { check(repository.setSessionPartial(session.id, !session.isPartial)) }
+    }
+
+    fun requestDelete() { if (!busy.value && uiState.value.session != null) _confirmDelete.value = true }
+    fun dismissDelete() { if (!busy.value) _confirmDelete.value = false }
+
+    fun confirmDelete() {
+        operations.launch {
+            check(repository.deleteCompletedSession(sessionId))
+            _confirmDelete.value = false
+            deleted.value = true
+        }
+    }
+
+    fun startEditing() { if (uiState.value.session != null) handle["historyEditing"] = true }
+    fun stopEditing() { if (!busy.value) { handle["historyEditing"] = false; _editDialog.value = null } }
+
+    fun openTimes() { if (!busy.value && editing.value) _editDialog.value = HistoryEditDialog.Times }
+    fun openSet(setId: Long) { if (!busy.value && editing.value) _editDialog.value = HistoryEditDialog.EditSet(setId) }
+    fun dismissEditDialog() { if (!busy.value) _editDialog.value = null }
+
+    /** O término anterior ao início é rejeitado na UI (que ajusta para o dia seguinte) e no repositório. */
+    fun saveTimes(startedAt: java.time.Instant, finishedAt: java.time.Instant) {
+        if (finishedAt.isBefore(startedAt)) { _message.value = R.string.history_edit_times_invalid; return }
+        operations.launch {
+            check(repository.updateCompletedSessionTimes(sessionId, startedAt, finishedAt))
+            _editDialog.value = null
+        }
+    }
+
+    fun saveSet(setId: Long, weight: String, reps: String, duration: String) {
+        val exercise = uiState.value.session?.exercises?.firstOrNull { e -> e.sets.any { it.id == setId } } ?: return
+        val values = try {
+            com.loggym.ui.session.SetEntry(weight, reps, duration).values(exercise.trackingType)
+        } catch (error: IllegalArgumentException) {
+            _editDialog.value = HistoryEditDialog.EditSet(setId,
+                (error as? com.loggym.ui.session.SetInputException)?.messageId ?: R.string.invalid_weight)
+            return
+        }
+        operations.launch {
+            check(repository.updateCompletedSet(setId, values))
+            _editDialog.value = null
+        }
+    }
+
+    fun addSet(sessionExerciseId: Long) {
+        if (!editing.value) return
+        operations.launch { checkNotNull(repository.addCompletedSet(sessionExerciseId)) }
+    }
+
+    fun removeSet(setId: Long) {
+        operations.launch {
+            if (repository.removeCompletedSet(setId)) _editDialog.value = null
+            else _message.value = R.string.history_edit_last_set
+        }
+    }
 }

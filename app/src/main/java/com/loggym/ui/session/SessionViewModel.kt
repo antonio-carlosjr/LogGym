@@ -96,6 +96,8 @@ data class SessionUiState(
     val autoCompleteEnabled: Boolean = false,
     val preferenceError: Int? = null,
     val autoCompleting: Set<Long> = emptySet(),
+    /** S15: escolha do diálogo de finalização; vale somente para esta finalização. */
+    val finishAsPartial: Boolean = false,
 ) {
     val dirty: Boolean get() = entries.values.any { it.dirty }
     val incompleteCount: Int get() = session?.exercises?.sumOf { exercise ->
@@ -790,13 +792,13 @@ class SessionViewModel @Inject constructor(
         if (session.completedSetCount == 0) {
             state.update { it.copy(message = R.string.session_empty_warning) }
         } else if (session.pendingSetCount > 0 || state.value.incompleteCount > 0) {
-            state.update { it.copy(dialog = SessionDialog.FINISH) }
+            state.update { it.copy(dialog = SessionDialog.FINISH, finishAsPartial = false) }
         } else finish()
     }
     private suspend fun finish() {
         val id = state.value.session?.id ?: return
         if (!flush()) return
-        when (repository.finishSession(id)) {
+        when (repository.finishSession(id, partial = state.value.finishAsPartial)) {
             FinishSessionResult.Finished -> {
                 clearDraftTimer(id)
                 state.update { it.copy(exitReady = true, exitOutcome = SessionExitOutcome.FINISHED, dialog = null) }
@@ -806,6 +808,7 @@ class SessionViewModel @Inject constructor(
         }
     }
     fun confirmFinish() = operation { cancelDebounces(); finish() }
+    fun setFinishAsPartial(partial: Boolean) { if (!state.value.busy) state.update { it.copy(finishAsPartial = partial) } }
     fun requestDiscard() { if (!state.value.busy) state.update { it.copy(dialog = SessionDialog.DISCARD) } }
     fun dismissDialog() {
         if (!state.value.busy) state.update { it.copy(dialog = null, clearExerciseId = null, removeExerciseId = null) }

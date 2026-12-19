@@ -193,3 +193,16 @@ Aprovada, homologada individualmente pelo responsável e concluída em 07/12/202
 - **Cronômetro de rascunho (`DataStoreDraftTimerStore` / `draft_session_timer`):** DataStore local dedicado que continua contando em segundo plano e com tela bloqueada, pausa e persiste o acumulado apenas ao sair da tela de execução dentro do app, e limpa o registro ao finalizar, descartar ou concluir restauração de backup.
 
 Integrada pelo PR #25 (`8874501`). A Etapa D (notificações/alarme de descanso com app fechado) e a publicação de release permanecem fora do escopo entregue.
+
+## Sprint 15 — Histórico 2.0: calendário, registro parcial e exclusão (em desenvolvimento)
+
+Primeira entrega do roadmap S15–S20, com implementação autorizada pelo responsável em 18/12/2026. Push, PR e merge ainda não estão autorizados. [Contrato](decisoes/S15-historico.md).
+
+- **Histórico por mês:** calendário mensal no topo, filtro por dia e lista compacta com métricas por treino.
+- **Registro parcial** (`sessions.is_partial`): conta presença e fica fora da duração média.
+- **Exclusão de treino** com confirmação.
+- **Detalhe resumido**, com séries em linhas compactas.
+- **Edição de treino concluído:** data, início/término e séries (editar, adicionar, remover).
+- **Frequência nas Estatísticas** (antecipado da S16): mapa das últimas 17 semanas (completo/parcial), dias na semana, semanas seguidas e média semanal das 4 semanas anteriores. Sem navegação a partir do mapa.
+- **Dados:** Room **v4** e backup público **v3**; arquivos v2 continuam importáveis.
+

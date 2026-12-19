@@ -65,8 +65,29 @@ interface SessionRepository {
     /** RF-92: encerra manualmente o descanso. */
     suspend fun skipRest(sessionId: Long)
 
-    /** RF-107 a RF-115: converte o rascunho em registro definitivo de forma atômica. */
-    suspend fun finishSession(sessionId: Long): FinishSessionResult
+    /** RF-107 a RF-115: converte o rascunho em registro definitivo de forma atômica; S15: [partial] marca registro parcial. */
+    suspend fun finishSession(sessionId: Long, partial: Boolean = false): FinishSessionResult
+
+    /** S15: exclui um treino concluído do histórico (séries e estatísticas saem junto). */
+    suspend fun deleteCompletedSession(sessionId: Long): Boolean
+
+    /** S15: marca/desmarca registro parcial de um treino concluído, sem alterar séries. */
+    suspend fun setSessionPartial(sessionId: Long, partial: Boolean): Boolean
+
+    /** S15: corrige início/término de um treino concluído; o término não pode anteceder o início. */
+    suspend fun updateCompletedSessionTimes(sessionId: Long, startedAt: java.time.Instant, finishedAt: java.time.Instant): Boolean
+
+    /** S15: corrige os valores de uma série de treino concluído (continua concluída). */
+    suspend fun updateCompletedSet(setId: Long, values: SetValues): Boolean
+
+    /** S15: acrescenta uma série concluída copiando os valores da última; retorna o id ou nulo. */
+    suspend fun addCompletedSet(sessionExerciseId: Long): Long?
+
+    /**
+     * S15: remove uma série de treino concluído. Sem séries, o exercício sai junto; o treino nunca fica vazio
+     * (retorna false — para isso, exclua o treino).
+     */
+    suspend fun removeCompletedSet(setId: Long): Boolean
 
     /** RF-103/RF-105: o rascunho descartado não entra no histórico. */
     suspend fun discardSession(sessionId: Long): Boolean

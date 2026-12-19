@@ -16,9 +16,9 @@ A especificação funcional de referência (RF-01 a RF-148) está em [`especific
 | Build | Gradle 9.8 (wrapper) + Android Gradle Plugin 9 |
 | UI | Jetpack Compose + Material 3 (identidade visual A5 / Índigo Técnico) |
 | Navegação | Navigation Compose com rotas tipadas (`kotlinx.serialization`) e 5 abas raiz |
-| Persistência | Room 2.8 (SQLite, esquema **v3** exportado em `app/schemas/`) |
+| Persistência | Room 2.8 (SQLite, esquema **v4** exportado em `app/schemas/`) |
 | Preferências e estado local | DataStore Preferences (onboarding, preferências do app e cronômetro de rascunho `draft_session_timer`) |
-| Backup | Formato `.loggym` público **v2** via SAF (sem criptografia, com SHA-256 e `PersistenceCoordinator`) |
+| Backup | Formato `.loggym` público **v3** (importa v2) via SAF (sem criptografia, com SHA-256 e `PersistenceCoordinator`) |
 | Injeção de dependência | Hilt (KSP) |
 | Assincronismo | Coroutines + Flow |
 | Testes | JUnit 4, Robolectric, Compose UI Test e testes instrumentados |
@@ -91,7 +91,7 @@ app/src/main/java/com/loggym/
     ├── exercises/              # Biblioteca e cadastro/edição de exercícios
     ├── session/                # Execução em blocos, SetEditorSheet, reordenação, RestCard e resumo
     ├── statistics/             # Aba Estatísticas (HistorySummary)
-    ├── history/                # Linha do tempo, detalhe somente leitura e ExerciseHistorySheet
+    ├── history/                # Calendário mensal, detalhe com edição e ExerciseHistorySheet
     ├── settings/               # Aparência, comportamento do treino e BackupSection
     └── util/                   # Formatadores centralizados de data, tempo, descanso e carga
 ```
@@ -174,6 +174,7 @@ O cronômetro não usa `ForegroundService`. Ao marcar uma série, o repositório
 | Sprint 12 (Etapa A) | 5 abas (`Início`, `Planos`, `Estatísticas`, `Histórico`, `Ajustes`), sub-abas `Planos \| Exercícios`, feedback na pílula da navbar (PR #23) | [S12-etapa-a](docs/decisoes/S12-etapa-a-navegacao-estatisticas.md) |
 | Sprint 13 (Etapa B) | Reformulação da Home (`WorkoutCard`, `DraftCard` com exercícios concluídos e edição focada `focusWorkoutId`) (PR #24) | [S13-etapa-b](docs/decisoes/S13-etapa-b-home.md) |
 | Sprint 14 (Etapa C) | Reordenação fluida pela alça com autoscroll, cabeçalho simplificado, `SessionSummaryCard` (`Volume Load`) e `draft_session_timer` (PR #25) | [S14-etapa-c](docs/decisoes/S14-etapa-c-execucao.md) |
+| Sprint 15 | Histórico com calendário mensal, lista compacta, registro parcial, edição e exclusão de treinos; frequência nas Estatísticas (Room v4, Backup v3) | [S15-historico](docs/decisoes/S15-historico.md) |
 | Release assinado | Configuração externa pronta; chave definitiva/custódia, TalkBack abrangente e aceite coletivo pendentes | [RELEASE](docs/RELEASE.md) |
 
 O histórico detalhado de planejamento e decisões está em [`docs/SPRINTS.md`](docs/SPRINTS.md) e [`docs/TAREFAS.md`](docs/TAREFAS.md). Para demonstração ponta a ponta, consulte [`docs/DEMONSTRACAO.md`](docs/DEMONSTRACAO.md) e o arquivo de dados em [`docs/demo/README.md`](docs/demo/README.md).
@@ -189,7 +190,7 @@ O histórico detalhado de planejamento e decisões está em [`docs/SPRINTS.md`](
 
 ### Sprint 3 — Histórico, robustez e entrega (PR #12)
 
-O histórico apresenta apenas sessões concluídas, com detalhe somente leitura e suporte a séries de carga/repetições e tempo manual. Valores ausentes são distintos de zero. Consulte a [matriz RF → código/teste](docs/RASTREABILIDADE.md), o [roteiro de homologação](docs/HOMOLOGACAO-S3.md), a [preparação de assinatura](docs/RELEASE.md) e a [demonstração](docs/DEMONSTRACAO.md). O responsável aprovou individualmente as correções finais no emulador em 24/10/2026 e autorizou o [PR #12](https://github.com/antonio-carlosjr/LogGym/pull/12). A [política vigente](docs/TAREFAS.md#aprovação-e-integração-de-pull-requests) exige revisão técnica, homologação do responsável, CI verde e autorização explícita para push, PR e merge.
+O histórico apresenta apenas sessões concluídas; desde a S15 o detalhe permite editar horários e séries, marcar parcial e excluir, com suporte a séries de carga/repetições e tempo manual. Valores ausentes são distintos de zero. Consulte a [matriz RF → código/teste](docs/RASTREABILIDADE.md), o [roteiro de homologação](docs/HOMOLOGACAO-S3.md), a [preparação de assinatura](docs/RELEASE.md) e a [demonstração](docs/DEMONSTRACAO.md). O responsável aprovou individualmente as correções finais no emulador em 24/10/2026 e autorizou o [PR #12](https://github.com/antonio-carlosjr/LogGym/pull/12). A [política vigente](docs/TAREFAS.md#aprovação-e-integração-de-pull-requests) exige revisão técnica, homologação do responsável, CI verde e autorização explícita para push, PR e merge.
 
 ### Sprint 4 — Prescrição, cadastro contextual, limpeza e configurações (PR #13)
 

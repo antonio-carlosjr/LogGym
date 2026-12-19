@@ -17,14 +17,20 @@ import java.security.MessageDigest
 data class BackupPreferences(val theme: String, val prefillEnabled: Boolean, val autoCompleteEnabled: Boolean = false)
 class IncompatibleBackupVersion : IllegalArgumentException("Versão de backup incompatível")
 @Serializable
-data class BackupHeader(val magic: String = "LOGGYM_BACKUP", val version: Int = 2,
+data class BackupHeader(val magic: String = "LOGGYM_BACKUP", val version: Int = BackupFormat.VERSION,
     val mode: BackupMode, val createdAt: Long, val appVersion: String = "0.1.0",
     val catalog: String, val floors: Map<String, Long>, val preferences: BackupPreferences,
     val previousOnboarding: Boolean? = null)
 
-/** DTO lógico independente das entidades Room; nomes de tabelas/colunas são whitelist local. */
-data class BackupRow(val table: String, val values: JsonObject)
+/**
+ * DTO lógico independente das entidades Room; nomes de tabelas/colunas são whitelist local.
+ * [version] é a versão do arquivo de origem, usada para completar colunas introduzidas depois.
+ */
+data class BackupRow(val table: String, val values: JsonObject, val version: Int = BackupFormat.VERSION)
 object BackupFormat {
+    /** S15: v3 acrescenta `sessions.is_partial`; v2 continua importável com o default. */
+    const val VERSION = 3
+    val SUPPORTED_VERSIONS = 2..VERSION
     const val MAX_BYTES = 64L * 1024 * 1024
     const val MAX_LINE = 1024 * 1024
     const val MAX_ROWS = 500_000
@@ -36,7 +42,7 @@ object BackupFormat {
     }.toByteArray(Charsets.UTF_8))
 
     fun write(output: OutputStream, header: BackupHeader, rows: Sequence<BackupRow>) {
-        require(header.version == 2) { "Somente o formato vigente pode ser exportado" }
+        require(header.version == VERSION) { "Somente o formato vigente pode ser exportado" }
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
         var count = 0
@@ -96,7 +102,7 @@ object BackupFormat {
                     require(!versionField.isString)
                     val version = requireNotNull(versionField.intOrNull)
                     val legacyUndo = internal && version == 1
-                    if (version != 2 && !legacyUndo) throw IncompatibleBackupVersion()
+                    if (version !in SUPPORTED_VERSIONS && !legacyUndo) throw IncompatibleBackupVersion()
                     require(data.jsonObject.keys == setOf("magic", "version", "mode", "createdAt", "appVersion", "catalog", "floors", "preferences", "previousOnboarding"))
                     require(data.jsonObject.getValue("preferences").jsonObject.keys ==
                         if (legacyUndo) setOf("theme", "prefillEnabled") else setOf("theme", "prefillEnabled", "autoCompleteEnabled"))
@@ -132,7 +138,7 @@ object BackupFormat {
                     require(index >= 0 && index >= last && ++total <= MAX_ROWS)
                     require(metadata.mode == BackupMode.FULL || index < 4) { "Backup sem histórico contém sessões" }
                     last = index; counts[type] = counts.getValue(type) + 1
-                    row(BackupRow(type, data.jsonObject))
+                    row(BackupRow(type, data.jsonObject, metadata.version))
                 }
             }
             if (!ended) digest.update(bytes)

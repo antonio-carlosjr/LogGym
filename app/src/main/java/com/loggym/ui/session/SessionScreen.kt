@@ -23,6 +23,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -573,10 +575,24 @@ fun SessionScreen(
                     SessionDialog.DISCARD -> Text(
                         resources.getString(R.string.ui_o_treino_em_andamento_sera_apagado_e_nao_aparecera_no_historico),
                     )
-                    SessionDialog.FINISH -> Column {
+                    SessionDialog.FINISH -> Column(verticalArrangement = Arrangement.spacedBy(LogGymSpacing.small)) {
                         val pending = state.session?.pendingSetCount ?: 0
                         if (pending > 0) Text(resources.getQuantityString(R.plurals.pending_sets, pending, pending))
                         if (state.incompleteCount > 0) Text(resources.getQuantityString(R.plurals.incomplete_sets, state.incompleteCount, state.incompleteCount))
+                        // S15: registro parcial — conta presença, fica fora das métricas; pode ser alterado no histórico.
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("finish-partial")
+                                .toggleable(value = state.finishAsPartial, enabled = !state.busy, role = Role.Switch,
+                                    onValueChange = viewModel::setFinishAsPartial),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.partial_record), style = MaterialTheme.typography.bodyLarge)
+                                Text(stringResource(R.string.partial_record_hint), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = state.finishAsPartial, onCheckedChange = null)
+                        }
                     }
                 }
             },

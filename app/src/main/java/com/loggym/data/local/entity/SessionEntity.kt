@@ -29,4 +29,6 @@ data class SessionEntity(
     @ColumnInfo(name = "finished_at") val finishedAt: Instant? = null,
     @ColumnInfo(name = "rest_started_at") val restStartedAt: Instant? = null,
     @ColumnInfo(name = "rest_ends_at") val restEndsAt: Instant? = null,
+    /** S15: registro parcial conta presença, mas fica fora das métricas. Só muda em sessões concluídas. */
+    @ColumnInfo(name = "is_partial", defaultValue = "0") val isPartial: Boolean = false,
 )

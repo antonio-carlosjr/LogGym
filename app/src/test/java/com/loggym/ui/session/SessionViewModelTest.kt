@@ -282,6 +282,21 @@ class SessionViewModelTest {
         vm.confirmFinish(); runCurrent()
         assertTrue(vm.uiState.value.exitReady)
     }
+    /** S15: a escolha "Registro parcial" do diálogo chega ao repositório e é reiniciada a cada abertura. */
+    @Test fun finishDialogCanRecordPartialSession() = runTest(dispatcher) {
+        runCurrent()
+        vm.toggle(10); runCurrent()
+        vm.requestFinish(); runCurrent()
+        assertFalse(vm.uiState.value.finishAsPartial)
+        vm.setFinishAsPartial(true)
+        vm.dismissDialog()
+        vm.requestFinish(); runCurrent()
+        assertFalse(vm.uiState.value.finishAsPartial)
+        vm.setFinishAsPartial(true)
+        vm.confirmFinish(); runCurrent()
+        assertTrue(vm.uiState.value.exitReady)
+        assertEquals(true, repository.lastFinishPartial)
+    }
     @Test fun backgroundFlushesImmediatelyAndTimerUsesTimestamp() = runTest(dispatcher) {
         runCurrent()
         repository.draft.value = repository.draft.value!!.copy(restTimer = RestTimer(
@@ -826,8 +841,16 @@ class SessionViewModelTest {
             return true
         }
         override suspend fun skipRest(sessionId: Long) { draft.value = draft.value?.copy(restTimer = null) }
-        override suspend fun finishSession(sessionId: Long): FinishSessionResult {
+        var lastFinishPartial: Boolean? = null
+        override suspend fun deleteCompletedSession(sessionId: Long): Boolean = error("Não utilizado")
+        override suspend fun setSessionPartial(sessionId: Long, partial: Boolean): Boolean = error("Não utilizado")
+        override suspend fun updateCompletedSessionTimes(sessionId: Long, startedAt: java.time.Instant, finishedAt: java.time.Instant): Boolean = error("Não utilizado")
+        override suspend fun updateCompletedSet(setId: Long, values: com.loggym.domain.logic.SetValues): Boolean = error("Não utilizado")
+        override suspend fun addCompletedSet(sessionExerciseId: Long): Long? = error("Não utilizado")
+        override suspend fun removeCompletedSet(setId: Long): Boolean = error("Não utilizado")
+        override suspend fun finishSession(sessionId: Long, partial: Boolean): FinishSessionResult {
             check(!failFinish) { "Falha de finalização" }
+            lastFinishPartial = partial
             draft.value = null
             return FinishSessionResult.Finished
         }
