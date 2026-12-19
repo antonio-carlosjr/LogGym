@@ -410,4 +410,17 @@
     <string name="history_edit_duration_label">Duração (s)</string>
     <string name="history_edit_remove_set">Remover série</string>
     <string name="history_edit_last_set">O treino precisa de ao menos uma série. Para apagá-lo, use Excluir treino.</string>
+    <string name="activity_title">Frequência</string>
+    <string name="activity_this_week">Dias na semana</string>
+    <string name="activity_average">Média semanal</string>
+    <string name="activity_legend_partial">Parcial</string>
+    <string name="activity_legend_complete">Treino</string>
+    <plurals name="activity_streak_weeks">
+        <item quantity="one">Semana seguida</item>
+        <item quantity="other">Semanas seguidas</item>
+    </plurals>
+    <plurals name="activity_grid_description">
+        <item quantity="one">Mapa de frequência: %1$d dia treinado nas últimas %2$d semanas</item>
+        <item quantity="other">Mapa de frequência: %1$d dias treinados nas últimas %2$d semanas</item>
+    </plurals>
 </resources>
