@@ -98,7 +98,15 @@ data class SessionUiState(
     val autoCompleting: Set<Long> = emptySet(),
     /** S15: escolha do diálogo de finalização; vale somente para esta finalização. */
     val finishAsPartial: Boolean = false,
+    /** S16: a última série acabou de ser concluída — comemoração (confete + som) e pergunta se deseja finalizar. */
+    val celebrate: Boolean = false,
+    /** S16: id do treino finalizado, para o resumo na Home. */
+    val finishedSessionId: Long? = null,
 ) {
+    /** S16: todas as séries concluídas e completas — o próximo passo natural é finalizar. */
+    val allDone: Boolean get() = session?.let { s ->
+        s.completedSetCount > 0 && s.pendingSetCount == 0 && incompleteCount == 0
+    } == true
     val dirty: Boolean get() = entries.values.any { it.dirty }
     val incompleteCount: Int get() = session?.exercises?.sumOf { exercise ->
         exercise.sets.count { set -> set.isCompleted &&
@@ -117,10 +125,30 @@ class SessionViewModel @Inject constructor(
     private val exerciseRepository: ExerciseRepository? = null,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     private val restTimerController: RestTimerController = NoOpRestTimerController,
+    private val soundPlayer: com.loggym.domain.rest.RestSoundPlayer = com.loggym.domain.rest.NoOpRestSoundPlayer,
 ) : ViewModel() {
     private val persistenceContext = persistence.context()
 
     private val state = MutableStateFlow(SessionUiState())
+
+    init {
+        // S16: comemora só na transição "faltava algo" → "tudo concluído" dentro do mesmo treino, venha ela da
+        // atualização otimista ou do repositório; reabrir um treino já completo não comemora.
+        viewModelScope.launch {
+            var previous: Pair<Long?, Boolean>? = null
+            state.map { it.session?.id to it.allDone }.distinctUntilChanged().collect { current ->
+                val (id, done) = current
+                val before = previous
+                previous = current
+                if (id != null && done && before != null && before.first == id && !before.second && !state.value.exitReady) {
+                    state.update { it.copy(celebrate = true) }
+                    soundPlayer.playWorkoutComplete()
+                } else if (!done && state.value.celebrate) {
+                    state.update { it.copy(celebrate = false) }
+                }
+            }
+        }
+    }
     val uiState: StateFlow<SessionUiState> = state.asStateFlow()
     private val mutex = Mutex()
     private val timerMutex = Mutex()
@@ -801,13 +829,14 @@ class SessionViewModel @Inject constructor(
         when (repository.finishSession(id, partial = state.value.finishAsPartial)) {
             FinishSessionResult.Finished -> {
                 clearDraftTimer(id)
-                state.update { it.copy(exitReady = true, exitOutcome = SessionExitOutcome.FINISHED, dialog = null) }
+                state.update { it.copy(exitReady = true, exitOutcome = SessionExitOutcome.FINISHED, dialog = null, finishedSessionId = id, celebrate = false) }
             }
             FinishSessionResult.NoCompletedSets -> state.update { it.copy(message = R.string.session_mark_one, dialog = null) }
             FinishSessionResult.NotADraft -> error("O treino não está mais em andamento.")
         }
     }
     fun confirmFinish() = operation { cancelDebounces(); finish() }
+    fun dismissCelebration() { state.update { it.copy(celebrate = false) } }
     fun setFinishAsPartial(partial: Boolean) { if (!state.value.busy) state.update { it.copy(finishAsPartial = partial) } }
     fun requestDiscard() { if (!state.value.busy) state.update { it.copy(dialog = SessionDialog.DISCARD) } }
     fun dismissDialog() {

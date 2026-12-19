@@ -339,8 +339,8 @@ private fun WorkoutCard(
     val currentOnDragActiveChange by rememberUpdatedState(onDragActiveChange)
 
     val reorder = remember(workout.id, listState, scope, haptic, density) {
-        lateinit var state: WorkoutExerciseReorderState
-        state = WorkoutExerciseReorderState(
+        lateinit var state: com.loggym.ui.components.ExerciseReorderState
+        state = com.loggym.ui.components.ExerciseReorderState(
             onCommit = { ids ->
                 if (!viewModel.reorderExercises(workout.id, ids)) {
                     state.clearPending()

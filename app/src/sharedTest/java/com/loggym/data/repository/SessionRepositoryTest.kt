@@ -51,6 +51,23 @@ class SessionRepositoryTest {
     }
     private suspend fun draft() = sessions.observeDraft().first()!!
 
+    @Test fun completingTheLastPendingSetDoesNotStartRest() = runBlocking {
+        val session = start()
+        val all = session.exercises.flatMap { e -> e.sets.map { e to it } }
+        all.dropLast(1).forEach { (exercise, set) ->
+            val values = if (exercise.trackingType == com.loggym.domain.model.TrackingType.TIME) SetValues(durationSeconds = 30)
+                else SetValues(10.0, 8)
+            sessions.saveSetAndSetCompleted(set.id, values, true)
+        }
+        if (all.size > 1) assertTrue(draft().restTimer != null)
+        val (lastExercise, lastSet) = all.last()
+        val lastValues = if (lastExercise.trackingType == com.loggym.domain.model.TrackingType.TIME) SetValues(durationSeconds = 30)
+            else SetValues(10.0, 8)
+        sessions.saveSetAndSetCompleted(lastSet.id, lastValues, true)
+        assertNull(draft().restTimer)
+        assertEquals(0, draft().pendingSetCount)
+    }
+
     @Test fun mixedSessionFinishesAndPrefillsOnlyCompletedValues() = runBlocking {
         val before = start()
         val weight = before.exercises[0].sets.first()

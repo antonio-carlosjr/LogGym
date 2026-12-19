@@ -160,7 +160,9 @@ class SessionRepositoryImpl @Inject constructor(
                 sessionDao.updateSetValues(setId, values.weightKg, values.reps, values.durationSeconds)
                 check(sessionDao.updateSetCompleted(setId, completed) > 0)
                 if (completed) {
-                    val timer = RestTimer.start(clock.instant(), Duration.ofSeconds(exercise.restSeconds.toLong()))
+                    // S16: concluir a última série do treino não inicia descanso (o próximo passo é finalizar).
+                    val timer = if (sessionDao.countPendingSets(exercise.sessionId) == 0) null
+                        else RestTimer.start(clock.instant(), Duration.ofSeconds(exercise.restSeconds.toLong()))
                     sessionDao.updateRest(exercise.sessionId, timer?.startedAt, timer?.endsAt)
                     val workoutName = sessionDao.getWorkoutName(exercise.sessionId).orEmpty()
                     restUpdate = Triple(exercise.sessionId, workoutName to exercise.exerciseName, timer)

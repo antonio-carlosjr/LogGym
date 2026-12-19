@@ -281,6 +281,16 @@ interface SessionDao {
     )
     suspend fun countCompletedSets(sessionId: Long): Int
 
+    /** S16: séries ainda não concluídas do treino; zero após concluir a última suprime o descanso. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM session_sets ss
+        INNER JOIN session_exercises se ON se.id = ss.session_exercise_id
+        WHERE se.session_id = :sessionId AND ss.is_completed = 0
+        """,
+    )
+    suspend fun countPendingSets(sessionId: Long): Int
+
     /** RF-81: séries não marcadas não entram no registro final. */
     @Query(
         """

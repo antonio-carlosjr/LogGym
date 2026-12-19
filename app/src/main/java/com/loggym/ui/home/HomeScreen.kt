@@ -1,5 +1,8 @@
 package com.loggym.ui.home
 
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.filled.Close
 import android.content.res.Resources
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +100,7 @@ fun HomeScreen(
     onOpenSession: () -> Unit,
     onOpenPlans: () -> Unit,
     onEditWorkout: (planId: Long, workoutId: Long?) -> Unit = { _, _ -> },
+    onOpenHistoryDetail: (Long) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val resources = LocalResources.current
@@ -141,6 +145,11 @@ fun HomeScreen(
         ) {
             if (state.isLoading) item { LoadingState() }
             if (state.failed) item { LoadError(viewModel::retry) }
+            state.finished?.let { finished ->
+                item(key = "finished") {
+                    FinishedCard(finished, onOpen = { onOpenHistoryDetail(finished.session.id) }, onClose = viewModel::dismissFinished)
+                }
+            }
             state.draft?.let { draft ->
                 item(key = "draft") {
                     DraftCard(
@@ -736,5 +745,41 @@ internal fun formatDraftProgress(
             resources.getQuantityString(R.plurals.home_draft_progress_yesterday, quantity, start.time, done, total)
         is DraftStartDisplay.OnDate ->
             resources.getQuantityString(R.plurals.home_draft_progress_date, quantity, start.date, start.time, done, total)
+    }
+}
+
+/** S16: resumo curto do treino recém-finalizado, com comparação de volume quando há base. */
+@Composable
+private fun FinishedCard(finished: com.loggym.domain.logic.FinishedSummary, onOpen: () -> Unit, onClose: () -> Unit) {
+    val session = finished.session
+    val parts = buildList {
+        com.loggym.ui.util.sessionDurationSeconds(session.startedAt, session.finishedAt)?.let {
+            add(com.loggym.domain.logic.SessionMetrics.formatElapsedDuration(it))
+        }
+        add(androidx.compose.ui.res.pluralStringResource(R.plurals.history_sets, session.completedSetCount, session.completedSetCount))
+        session.volumeKg?.let { add(com.loggym.domain.logic.SessionMetrics.formatVolumeKg(it)) }
+    }
+    Card(Modifier.fillMaxWidth().testTag("home-finished-card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+        Column(Modifier.padding(start = LogGymSpacing.screen, end = LogGymSpacing.small, top = LogGymSpacing.small,
+            bottom = LogGymSpacing.small)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.home_finished_title, session.workoutName.trim()), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = onClose, modifier = Modifier.testTag("home-finished-close")) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.home_finished_close))
+                }
+            }
+            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            finished.volumeDeltaPercent?.let { delta ->
+                Text(stringResource(R.string.home_finished_delta, (if (delta > 0) "+" else "") + delta),
+                    Modifier.padding(top = LogGymSpacing.extraSmall).testTag("home-finished-delta"),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+            TextButton(onClick = onOpen, modifier = Modifier.testTag("home-finished-open")) {
+                Text(stringResource(R.string.home_finished_open))
+            }
+        }
     }
 }

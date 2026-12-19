@@ -297,6 +297,32 @@ class SessionViewModelTest {
         assertTrue(vm.uiState.value.exitReady)
         assertEquals(true, repository.lastFinishPartial)
     }
+    /** S16: concluir tudo comemora e pergunta; "Continuar treinando" fecha; reconcluir comemora de novo; finalizar sem diálogo. */
+    @Test fun allDonePromptFollowsSessionStateAndFinishesInOneTap() = runTest(dispatcher) {
+        runCurrent()
+        val draft = repository.draft.value!!
+        fun completed(done: Boolean) = draft.copy(exercises = draft.exercises.map { e ->
+            e.copy(sets = e.sets.map { set ->
+                if (e.trackingType == com.loggym.domain.model.TrackingType.TIME)
+                    set.copy(isCompleted = done, durationSeconds = 30, weightKg = null, reps = null)
+                else set.copy(isCompleted = done, weightKg = 20.0, reps = 8)
+            })
+        })
+        assertFalse(vm.uiState.value.allDone)
+        repository.draft.value = completed(true); runCurrent()
+        assertTrue(vm.uiState.value.allDone)
+        assertTrue(vm.uiState.value.celebrate)
+        vm.dismissCelebration()
+        assertFalse(vm.uiState.value.celebrate)
+        repository.draft.value = completed(false); runCurrent()
+        assertFalse(vm.uiState.value.allDone)
+        repository.draft.value = completed(true); runCurrent()
+        assertTrue(vm.uiState.value.celebrate)
+        vm.requestFinish(); runCurrent()
+        assertNull(vm.uiState.value.dialog)
+        assertTrue(vm.uiState.value.exitReady)
+        assertEquals(draft.id, vm.uiState.value.finishedSessionId)
+    }
     @Test fun backgroundFlushesImmediatelyAndTimerUsesTimestamp() = runTest(dispatcher) {
         runCurrent()
         repository.draft.value = repository.draft.value!!.copy(restTimer = RestTimer(
