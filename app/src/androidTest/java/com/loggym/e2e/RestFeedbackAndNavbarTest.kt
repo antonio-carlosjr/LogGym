@@ -82,7 +82,8 @@ class RestFeedbackAndNavbarTest {
         plans.addExerciseToWorkout(
             workoutId = workoutId,
             exerciseId = exercise.id,
-            target = ExerciseTarget.Repetitions(1, 8, 12, Duration.ofSeconds(45)),
+            // S16: concluir a última série não inicia descanso; a segunda série mantém o cenário.
+            target = ExerciseTarget.Repetitions(2, 8, 12, Duration.ofSeconds(45)),
         )
         exercise.name
     }
@@ -138,8 +139,9 @@ class RestFeedbackAndNavbarTest {
             compose.onAllNodesWithText("1 série será salva com campos vazios.").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNode(androidx.compose.ui.test.isEnabled() and hasText("Finalizar")).performClick()
+        // S16: a confirmação passou a ser o cartão de resumo na Home (substitui o snackbar).
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Treino concluído.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("home-finished-card").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("tab-home").assertIsDisplayed()
 

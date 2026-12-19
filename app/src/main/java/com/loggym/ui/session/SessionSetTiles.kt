@@ -114,8 +114,12 @@ private fun SetTile(exercise: SessionExercise, set: SessionSet, index: Int, entr
         split && !timed && entry.weightRight != entry.weight -> entry.weight.ifBlank { "–" } + "|" + entry.weightRight.ifBlank { "–" }
         else -> entry.weight.ifBlank { "–" }
     }
-    val primaryLabel = stringResource(if (set.isCompleted) R.string.set_edit else R.string.ui_concluir_serie_1_s_de_2_s,
-        index, exercise.name)
+    // S16: em série de tempo pendente o toque inicia o cronômetro.
+    val primaryLabel = stringResource(when {
+        set.isCompleted -> R.string.set_edit
+        timed -> R.string.set_timer_start_for
+        else -> R.string.ui_concluir_serie_1_s_de_2_s
+    }, index, exercise.name)
     val editLabel = stringResource(R.string.set_edit, index, exercise.name)
     val removeLabel = stringResource(R.string.ui_remover_serie_1_s, index)
     val state = stringResource(if (set.isCompleted) R.string.set_completed else R.string.set_pending)

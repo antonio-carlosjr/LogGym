@@ -414,7 +414,6 @@
     <string name="activity_this_week">Dias na semana</string>
     <string name="activity_average">Média semanal</string>
     <string name="activity_legend_partial">Parcial</string>
-    <string name="activity_legend_complete">Treino</string>
     <plurals name="activity_streak_weeks">
         <item quantity="one">Semana seguida</item>
         <item quantity="other">Semanas seguidas</item>
@@ -465,4 +464,5 @@
     <string name="workout_color_title">Cor de %1$s</string>
     <string name="workout_color_option">Cor %1$d</string>
     <string name="workout_color_auto">Automática</string>
+    <string name="set_timer_start_for">Iniciar cronômetro da série %1$d de %2$s</string>
 </resources>

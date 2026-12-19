@@ -53,7 +53,6 @@ fun YearMonth.monthTitle(): String =
 fun TrainingMonthCalendar(
     month: YearMonth,
     days: Map<LocalDate, TrainingDayStatus>,
-    dayColors: Map<LocalDate, Int> = emptyMap(),
     today: LocalDate,
     selected: LocalDate?,
     canGoBack: Boolean,
@@ -63,6 +62,8 @@ fun TrainingMonthCalendar(
     onTitleClick: () -> Unit,
     onSelect: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    /** S16: cor (índice) da divisão principal de cada dia treinado. */
+    dayColors: Map<LocalDate, Int> = emptyMap(),
 ) {
     val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
     var dragged by remember { mutableFloatStateOf(0f) }

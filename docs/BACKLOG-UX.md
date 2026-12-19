@@ -99,3 +99,32 @@ A candidatura de estatísticas internas ao Histórico (S7/S8) foi planejada como
 | UX-FB-08 | Estatísticas detalhadas: gráfico de evolução de carga por exercício |
 
 Pontos a refinar antes de implementar: UX-FB-04/05 mexem em snapshots da sessão (preservar identidades históricas e o protocolo de rascunho); UX-FB-01/03 exigem serviço/notificação e permissão `POST_NOTIFICATIONS`; UX-FB-06 precisa definir o efeito sobre estatísticas e pré-preenchimento.
+
+## Pedido de 19/12/2026 (Henrique)
+
+**Backlog registrado, sem implementação autorizada.**
+
+| ID | Proposta |
+| --- | --- |
+| UX-FB-09 | Filtros e consultas no Histórico. Exemplos: ver só o histórico de cargas de um exercício; responder perguntas como "quantas séries de panturrilha fiz esta semana" (por exercício, grupo muscular, divisão e período) |
+
+Pontos a refinar antes de implementar:
+- **Escopo do filtro:** exercício, grupo muscular, divisão, período, e se é possível combinar filtros.
+- **Apresentação:** lista filtrada, totais ou gráfico.
+- **Relação com outros itens:** o UX-FB-08 (evolução de carga) e o histórico por exercício que já existe na sessão.
+- **Regras de contagem (S16):** a série unilateral conta como 1 série; séries de tempo ficam fora do volume; treinos parciais entram ou não.
+- **Identidade do exercício:** usar a identidade histórica (snapshot), não o nome atual.
+- **Desempenho:** consultas agregadas em SQL.
+
+## Feedback de 19/12/2026 (Rhuan e Henrique) — atendido na S16
+
+| Pedido | Situação |
+| --- | --- |
+| Reordenar exercícios no treino em andamento estava ruim | Implementado na S16 (mesmo componente do editor de plano) |
+| Exercícios de tempo com experiência ruim: sem cronômetro, segundos crus, sem carga | Implementado na S16 (cronômetro, m:ss, carga opcional) |
+| Exercícios unilaterais | Antecipado da S18 e implementado na S16 |
+| Fim do treino ao concluir tudo (som, comemoração, pergunta) | Implementado na S16 |
+| Cor por divisão no mapa de frequência | Implementado na S16 |
+
+Detalhes e regras em [S16-treino-tempo-unilateral](decisoes/S16-treino-tempo-unilateral.md).
+

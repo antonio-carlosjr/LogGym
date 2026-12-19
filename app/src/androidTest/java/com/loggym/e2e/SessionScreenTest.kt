@@ -89,11 +89,11 @@ class SessionScreenTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Duração da série $index, em segundos").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Duração da série $index, em segundos").performTextInput(value)
     }
-    /** Toque no bloco conclui direto quando há valores; senão abre a folha, que conclui mesmo incompleta. */
+    /** S16: o toque na série de tempo inicia o cronômetro; concluir à mão passa pela folha (conclui mesmo incompleta). */
     private fun completeSet(index: Int) {
         if (compose.onAllNodesWithText("Concluir série").fetchSemanticsNodes().isEmpty()) {
             scrollToSet(index)
-            compose.onNodeWithContentDescription("Concluir série $index de Prancha").performClick()
+            compose.onAllNodesWithContentDescription("Editar série $index de Prancha").onFirst().performClick()
         }
         compose.waitForIdle()
         if (compose.onAllNodesWithText("Concluir série").fetchSemanticsNodes().isNotEmpty()) click("Concluir série")
@@ -101,6 +101,22 @@ class SessionScreenTest {
             val state = vm.uiState.value
             !state.busy && state.session?.exercises?.single()?.sets?.get(index - 1)?.isCompleted == true
         }
+    }
+
+    /** S16: tocar na série de tempo abre o cronômetro (preparação 3-2-1); Cancelar descarta sem registrar. */
+    @Test fun tappingTimedSetStartsTimerAndCancelRecordsNothing() {
+        waitForScreen()
+        scrollToSet(1)
+        compose.onNodeWithContentDescription("Iniciar cronômetro da série 1 de Prancha").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("set-timer-banner").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("set-timer-value", useUnmergedTree = true).assertTextEquals("3")
+        compose.onNodeWithTag("set-timer-stop").assertIsNotEnabled()
+        assertNotNull(runBlocking { sessions.observeDraft().first()!!.setTimer })
+        compose.onNodeWithTag("set-timer-cancel").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("set-timer-banner").fetchSemanticsNodes().isEmpty() }
+        val draft = runBlocking { sessions.observeDraft().first()!! }
+        assertNull(draft.setTimer)
+        assertFalse(draft.exercises.single().sets[0].isCompleted)
     }
 
     @Test fun timedSetAndIncompleteSetFinishWithWarningAndNullPreserved() {
@@ -159,7 +175,7 @@ class SessionScreenTest {
             compose.onNodeWithTag("rest-banner").assertIsDisplayed()
             compose.onNodeWithText("Pular").assertIsDisplayed()
             scrollToSet(2)
-            compose.onNodeWithContentDescription("Concluir série 2 de Prancha").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Iniciar cronômetro da série 2 de Prancha").assertIsDisplayed()
                 .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
             compose.onNodeWithTag("rest-banner").assertIsDisplayed()
             val bounds = compose.onNodeWithText("Pular").fetchSemanticsNode().boundsInRoot
