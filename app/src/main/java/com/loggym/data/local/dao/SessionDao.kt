@@ -135,6 +135,9 @@ interface SessionDao {
     )
     suspend fun countDraftExercise(sessionExerciseId: Long): Int
 
+    @Query("UPDATE session_exercises SET note = :note WHERE id = :sessionExerciseId")
+    suspend fun setExerciseNote(sessionExerciseId: Long, note: String?): Int
+
     @Query("""
         UPDATE session_sets SET weight_kg = NULL, reps = NULL, duration_seconds = NULL, is_completed = 0,
             sides_split = 0, weight_kg_right = NULL, reps_right = NULL, duration_seconds_right = NULL

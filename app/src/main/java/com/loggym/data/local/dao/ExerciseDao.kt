@@ -40,6 +40,10 @@ interface ExerciseDao {
         isUnilateral: Boolean,
     ): Int
 
+    /** 0.6.1: "unilateral" acompanha o cadastro também nos treinos já feitos (volume e histórico). */
+    @Query("UPDATE session_exercises SET is_unilateral = :isUnilateral WHERE exercise_id = :exerciseId")
+    suspend fun setSessionsUnilateral(exerciseId: Long, isUnilateral: Boolean)
+
     /** RF-133: a observação é do usuário, então vale também para nativos. */
     @Query("UPDATE exercises SET user_note = :note WHERE id = :exerciseId")
     suspend fun updateUserNote(exerciseId: Long, note: String?): Int

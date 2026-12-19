@@ -30,9 +30,10 @@ data class BackupRow(val table: String, val values: JsonObject, val version: Int
 object BackupFormat {
     /**
      * S15: v3 acrescenta `sessions.is_partial`. S16: v4 acrescenta unilateral, cronômetro de série e cor da divisão.
+     * 0.6.1: v5 acrescenta a anotação do exercício no treino (`session_exercises.note`).
      * Versões anteriores continuam importáveis com os defaults declarados em [BackupColumns].
      */
-    const val VERSION = 4
+    const val VERSION = 5
     val SUPPORTED_VERSIONS = 2..VERSION
     const val MAX_BYTES = 64L * 1024 * 1024
     const val MAX_LINE = 1024 * 1024

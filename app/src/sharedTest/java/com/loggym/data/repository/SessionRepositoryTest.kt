@@ -168,6 +168,37 @@ class SessionRepositoryTest {
         assertEquals(0, sessions.observeHistory().first().single().workoutColor) // automática: 1ª divisão do plano
     }
 
+    @Test fun changingExerciseToUnilateralUpdatesVolumeOfPastSessions() = runBlocking {
+        val first = start()
+        val exercise = first.exercises[0]
+        sessions.saveSetAndSetCompleted(exercise.sets[0].id, SetValues(20.0, 10), true)
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(first.id, partial = true))
+        fun volume(session: Session) = com.loggym.domain.logic.SessionMetrics.totalVolumeKg(session)!!.toDouble()
+        assertEquals(200.0, volume(sessions.observeSession(first.id).first()!!), 0.0)
+        assertTrue(exercises.updateCustom(exercise.exerciseId!!, ExerciseDraft("Halter", isUnilateral = true)) is SaveExerciseResult.Saved)
+        val updated = sessions.observeSession(first.id).first()!!
+        assertTrue(updated.exercises[0].isUnilateral)
+        assertEquals(400.0, volume(updated), 0.0)
+        assertEquals(400.0, sessions.observeHistory().first().single().volumeKg!!.toDouble(), 0.0)
+        exercises.updateCustom(exercise.exerciseId!!, ExerciseDraft("Halter", isUnilateral = false))
+        assertEquals(200.0, volume(sessions.observeSession(first.id).first()!!), 0.0)
+    }
+
+    @Test fun exerciseNoteIsSavedTrimmedAndClearedInDraftAndHistory() = runBlocking {
+        val session = start()
+        val id = session.exercises[0].id
+        assertTrue(sessions.setExerciseNote(id, "  Falhei na 1ª e reduzi a carga  "))
+        assertEquals("Falhei na 1ª e reduzi a carga", draft().exercises[0].note)
+        sessions.saveSetAndSetCompleted(session.exercises[0].sets[0].id, SetValues(10.0, 8), true)
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(session.id, partial = true))
+        assertEquals("Falhei na 1ª e reduzi a carga", sessions.observeSession(session.id).first()!!.exercises[0].note)
+        assertTrue(sessions.setExerciseNote(id, "   "))
+        assertNull(sessions.observeSession(session.id).first()!!.exercises[0].note)
+        assertNull(start().exercises[0].note) // o próximo treino começa sem anotação
+        assertFalse(sessions.setExerciseNote(9_999, "x"))
+        assertTrue(runCatching { sessions.setExerciseNote(id, "x".repeat(com.loggym.domain.model.InputRules.SESSION_NOTE_MAX_LENGTH + 1)) }.isFailure)
+    }
+
     @Test fun mixedSessionFinishesAndPrefillsOnlyCompletedValues() = runBlocking {
         val before = start()
         val weight = before.exercises[0].sets.first()

@@ -171,6 +171,8 @@ data class HistoryDetailUiState(
 sealed interface HistoryEditDialog {
     data object Times : HistoryEditDialog
     data class EditSet(val setId: Long, val error: Int? = null) : HistoryEditDialog
+    /** 0.6.1: anotação do exercício. */
+    data class Note(val sessionExerciseId: Long) : HistoryEditDialog
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -232,6 +234,13 @@ class HistoryDetailViewModel @Inject constructor(
 
     fun openTimes() { if (!busy.value && editing.value) _editDialog.value = HistoryEditDialog.Times }
     fun openSet(setId: Long) { if (!busy.value && editing.value) _editDialog.value = HistoryEditDialog.EditSet(setId) }
+    fun openNote(sessionExerciseId: Long) { if (!busy.value && editing.value) _editDialog.value = HistoryEditDialog.Note(sessionExerciseId) }
+    fun saveNote(sessionExerciseId: Long, note: String) {
+        operations.launch {
+            check(repository.setExerciseNote(sessionExerciseId, note.trim().ifEmpty { null }))
+            _editDialog.value = null
+        }
+    }
     fun dismissEditDialog() { if (!busy.value) _editDialog.value = null }
 
     /** O término anterior ao início é rejeitado na UI (que ajusta para o dia seguinte) e no repositório. */

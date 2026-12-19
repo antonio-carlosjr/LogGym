@@ -58,7 +58,9 @@ class ExerciseRepositoryImpl @Inject constructor(
                 description = draft.description.cleanOrNull(),
                 isUnilateral = draft.isUnilateral,
             )
-            if (updated > 0) SaveExerciseResult.Saved(exerciseId) else SaveExerciseResult.NotEditable
+            if (updated == 0) return@withTransaction SaveExerciseResult.NotEditable
+            exerciseDao.setSessionsUnilateral(exerciseId, draft.isUnilateral)
+            SaveExerciseResult.Saved(exerciseId)
         }
     }
 

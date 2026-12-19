@@ -11,6 +11,9 @@ object InputRules {
     /** RF-133 / P3: observação curta do usuário. */
     const val USER_NOTE_MAX_LENGTH = 80
 
+    /** 0.6.1: anotação de um exercício no treino. */
+    const val SESSION_NOTE_MAX_LENGTH = 300
+
     /** RF-140: casas decimais da carga. */
     const val WEIGHT_MAX_DECIMALS = 2
 

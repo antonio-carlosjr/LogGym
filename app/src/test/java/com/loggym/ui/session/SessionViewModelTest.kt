@@ -778,6 +778,11 @@ class SessionViewModelTest {
             if (session?.exercises?.firstOrNull()?.sets?.firstOrNull()?.weightKg != null) observationGate?.await()
             session
         }
+        override suspend fun setExerciseNote(sessionExerciseId: Long, note: String?): Boolean {
+            val session = draft.value ?: return false
+            draft.value = session.copy(exercises = session.exercises.map { if (it.id == sessionExerciseId) it.copy(note = note) else it })
+            return true
+        }
         override suspend fun clearExerciseSets(sessionExerciseId: Long): Boolean {
             check(!failClear)
             val session = draft.value ?: return false

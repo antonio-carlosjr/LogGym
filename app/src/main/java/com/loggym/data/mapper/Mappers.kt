@@ -106,6 +106,7 @@ internal fun SessionExerciseWithSets.toDomain() = SessionExercise(
     position = exercise.position,
     trackingType = exercise.trackingType,
     isUnilateral = exercise.isUnilateral,
+    note = exercise.note,
     target = exerciseTarget(exercise.targetSets, exercise.repMin, exercise.repMax, exercise.restSeconds, exercise.targetDurationSeconds),
     sets = sets.map { it.toDomain() }.sortedBy { it.position },
 )

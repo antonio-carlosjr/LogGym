@@ -83,4 +83,9 @@ Os resultados de automação e do emulador ficam registrados na seção S16 de [
 - **Cor automática pela posição da divisão no plano** (1ª, 2ª, 3ª…). Antes era um hash do nome, e divisões diferentes repetiam a cor (no demo, Pull e Legs ficavam iguais). O histórico obtém a posição pela divisão de origem; se ela não existe mais, volta ao nome.
 - **Legenda "menos / mais" removida** do mapa. O tom continua indicando a intensidade.
 - **Tons do mapa mais fortes:** 45/65/85/100% (antes 35/55/75/100%).
+- **Cadastro de exercício:** a chave de unilateral foi trocada por chips "Execução: Bilateral / Unilateral", no padrão de tipo de registro e grupos musculares. A explicação só aparece com Unilateral marcado.
+- **"Unilateral" nas listagens:** biblioteca, escolha de exercício e detalhe mostram "Unilateral" discreto ao lado dos grupos musculares.
+- **"Unilateral" segue o exercício:** ao editar um exercício, `session_exercises.is_unilateral` de todos os treinos dele (inclusive o rascunho) acompanha a mudança. Volume, histórico e backup refletem o valor atual. Para nativos, a sincronização do catálogo reconcilia os treinos ao abrir o app (idempotente). Valores por lado já gravados são mantidos; nada é apagado.
+- **Anotação do exercício no treino:** item "Anotação" no menu ⋮ do exercício durante o treino e botão "Anotação" no modo de edição do histórico. Até 300 caracteres; em branco apaga. Aparece em itálico abaixo da prescrição no treino, no detalhe do histórico e no histórico do exercício (ícone de relógio), onde serve de lembrete no treino seguinte. Cada treino começa sem anotação.
+- **Banco v6** (`MIGRATION_5_6`: coluna nula `session_exercises.note`, nenhum dado muda) e **backup v5** (campo `note`; arquivos v2–v4 seguem aceitos, sem anotação). O backup já levava `is_unilateral` em exercícios e treinos desde a v4.
 

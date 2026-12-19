@@ -96,6 +96,7 @@ class BackupEngineTest {
         val draft = sessions.observeDraft().first()!!
         sessions.saveSetAndSetCompleted(draft.exercises[0].sets[0].id, SetValues(0.0, 0), true)
         sessions.saveSetAndSetCompleted(draft.exercises[1].sets[0].id, SetValues(durationSeconds = 45), true)
+        sessions.setExerciseNote(draft.exercises[0].id, "Falhei na 1ª e reduzi a carga")
         sessions.finishSession(draft.id)
         sessions.startSession(workout)
         val next = sessions.observeDraft().first()!!
@@ -119,6 +120,7 @@ class BackupEngineTest {
         val history = sessions.getExerciseHistoryPage(before.exercises[0].exerciseId!!, TrackingType.WEIGHT_REPS, null)
         assertEquals(1, history.entries.size)
         assertEquals(0.0, history.entries.single().occurrences.single().sets.single().weightKg!!, 0.0)
+        assertEquals("Falhei na 1ª e reduzi a carga", history.entries.single().occurrences.single().note) // 0.6.1: v5
         assertEquals(ThemeMode.DARK, preferences.snapshot().settings.themeMode)
         assertFalse(preferences.snapshot().settings.prefillEnabled)
         assertEquals(1, sessions.observeHistory().first().size)

@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -70,6 +71,7 @@ internal fun SessionExerciseBlock(
     onOpenHistory: () -> Unit,
     onClear: () -> Unit,
     onRemove: () -> Unit,
+    onNote: () -> Unit,
     sets: @Composable () -> Unit,
 ) {
     val resources = LocalResources.current
@@ -176,6 +178,7 @@ internal fun SessionExerciseBlock(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (!isAnyDragging) com.loggym.ui.components.ExerciseNoteText(exercise.note)
                     }
                     if (!isAnyDragging) {
                         if (exercise.exerciseId != null) IconButton(onClick = onOpenHistory, enabled = !busy) {
@@ -186,6 +189,12 @@ internal fun SessionExerciseBlock(
                                 Icon(Icons.Filled.MoreVert, stringResource(R.string.exercise_options, exercise.name))
                             }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.exercise_note_menu)) },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                    onClick = { menu = false; onNote() },
+                                    modifier = Modifier.testTag("exercise-note-${exercise.id}"),
+                                )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.clear_exercise_menu)) },
                                     leadingIcon = { Icon(painterResource(R.drawable.ic_eraser), null) },

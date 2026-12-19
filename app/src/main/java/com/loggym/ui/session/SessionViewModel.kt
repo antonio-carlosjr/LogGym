@@ -745,6 +745,11 @@ class SessionViewModel @Inject constructor(
         }
     }
 
+    /** 0.6.1: anotação do exercício neste treino; texto em branco apaga. */
+    fun saveNote(id: Long, note: String) = operation {
+        check(repository.setExerciseNote(id, note.trim().ifEmpty { null })) { "Exercício não encontrado." }
+    }
+
     fun requestClearExercise(id: Long) {
         if (persistence.canEdit && !state.value.busy && state.value.session?.exercises?.any { it.id == id } == true) {
             invalidateAutomatic(state.value.session!!.exercises.first { it.id == id }.sets.map { it.id })

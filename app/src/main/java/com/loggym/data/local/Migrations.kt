@@ -47,6 +47,13 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+/** 0.6.1: anotação por exercício do treino. Coluna nula: nenhum dado existente muda. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `session_exercises` ADD COLUMN `note` TEXT")
+    }
+}
+
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `sessions` ADD COLUMN `is_partial` INTEGER NOT NULL DEFAULT 0")

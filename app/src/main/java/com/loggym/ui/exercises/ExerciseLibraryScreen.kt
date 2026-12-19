@@ -145,10 +145,7 @@ private fun ExerciseRow(exercise: Exercise, onClick: () -> Unit) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
         headlineContent = { Text(exercise.name) },
-        supportingContent = {
-            val groups = exercise.muscleGroups.labels()
-            if (groups.isNotEmpty()) Text(groups, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        },
+        supportingContent = { com.loggym.ui.components.ExerciseSubtitle(exercise) },
         trailingContent = {
             Text(
                 if (exercise.isCustom) resources.getString(R.string.ui_personalizado) else resources.getString(R.string.ui_nativo),
@@ -187,7 +184,8 @@ private fun ExerciseDetailsDialog(
                 )
                 val groups = exercise.muscleGroups.labels()
                 if (groups.isNotEmpty()) Text(groups, style = MaterialTheme.typography.bodyMedium)
-                Text(if (exercise.trackingType == TrackingType.TIME) resources.getString(R.string.ui_tempo_segundos) else resources.getString(R.string.ui_carga_e_repeticoes))
+                Text((if (exercise.trackingType == TrackingType.TIME) resources.getString(R.string.ui_tempo_segundos) else resources.getString(R.string.ui_carga_e_repeticoes)) +
+                    if (exercise.isUnilateral) " · " + resources.getString(R.string.exercise_unilateral_badge) else "")
                 exercise.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 // RF-133: observação do usuário, inclusive em nativos.
                 OutlinedTextField(

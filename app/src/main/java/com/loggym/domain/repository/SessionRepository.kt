@@ -38,6 +38,9 @@ interface SessionRepository {
     /** RF-84: remove uma série ainda não concluída. */
     suspend fun removeSet(setId: Long): Boolean
 
+    /** 0.6.1: grava (ou apaga, com nulo/branco) a anotação do exercício no treino, em rascunho ou concluído. */
+    suspend fun setExerciseNote(sessionExerciseId: Long, note: String?): Boolean
+
     /** Limpa apenas a ocorrência do exercício em um rascunho, sem alterar séries ou descanso. */
     suspend fun clearExerciseSets(sessionExerciseId: Long): Boolean
 

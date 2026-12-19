@@ -40,4 +40,6 @@ data class SessionExerciseEntity(
     @ColumnInfo(name = "tracking_type", defaultValue = "'WEIGHT_REPS'") val trackingType: TrackingType = TrackingType.WEIGHT_REPS,
     /** S16: snapshot de "unilateral" no momento da sessão. */
     @ColumnInfo(name = "is_unilateral", defaultValue = "0") val isUnilateral: Boolean = false,
+    /** 0.6.1: anotação livre do usuário sobre o exercício neste treino (nula = sem anotação). */
+    val note: String? = null,
 )
