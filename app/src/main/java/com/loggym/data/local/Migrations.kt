@@ -26,6 +26,13 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/** S15: marcação de registro parcial; sessões existentes ficam completas. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `sessions` ADD COLUMN `is_partial` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 /** Journal pequeno; dados de negócio e referências históricas permanecem inalterados. */
 val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {

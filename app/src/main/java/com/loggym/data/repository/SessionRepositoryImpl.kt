@@ -49,7 +49,7 @@ class SessionRepositoryImpl @Inject constructor(
     override fun observeDraft(): Flow<Session?> = sessionDao.observeDraft().map { it?.toDomain() }
 
     override fun observeHistory(): Flow<List<SessionSummary>> =
-        sessionDao.observeCompletedSessions().map { sessions -> sessions.map { it.toSummary() } }
+        sessionDao.observeHistoryRows().map { rows -> rows.map { it.toSummary() } }
 
     override fun observeSession(sessionId: Long): Flow<Session?> =
         sessionDao.observeSession(sessionId).map { it?.toDomain() }
@@ -413,7 +413,7 @@ class SessionRepositoryImpl @Inject constructor(
         restTimerController.onRestCleared(sessionId)
     }
 
-    override suspend fun finishSession(sessionId: Long): FinishSessionResult {
+    override suspend fun finishSession(sessionId: Long, partial: Boolean): FinishSessionResult {
         val result = coordinator.write {
             database.withTransaction {
                 when {
@@ -422,7 +422,7 @@ class SessionRepositoryImpl @Inject constructor(
                     else -> {
                         sessionDao.deleteUncompletedSets(sessionId)
                         sessionDao.deleteExercisesWithoutSets(sessionId)
-                        sessionDao.markCompleted(sessionId, clock.instant())
+                        sessionDao.markCompleted(sessionId, clock.instant(), partial)
                         FinishSessionResult.Finished
                     }
                 }
@@ -434,6 +434,48 @@ class SessionRepositoryImpl @Inject constructor(
                 .onFailure { if (it is CancellationException) throw it }
         }
         return result
+    }
+
+    override suspend fun deleteCompletedSession(sessionId: Long): Boolean =
+        coordinator.write { sessionDao.deleteCompleted(sessionId) > 0 }
+
+    override suspend fun setSessionPartial(sessionId: Long, partial: Boolean): Boolean =
+        coordinator.write { sessionDao.updatePartial(sessionId, partial) > 0 }
+
+    override suspend fun updateCompletedSessionTimes(sessionId: Long, startedAt: java.time.Instant, finishedAt: java.time.Instant): Boolean {
+        require(!finishedAt.isBefore(startedAt)) { "O término não pode anteceder o início." }
+        return coordinator.write { sessionDao.updateCompletedTimes(sessionId, startedAt, finishedAt) > 0 }
+    }
+
+    override suspend fun updateCompletedSet(setId: Long, values: SetValues): Boolean = coordinator.write {
+        database.withTransaction {
+            val exercise = sessionDao.getExerciseOfSet(setId) ?: return@withTransaction false
+            if (sessionDao.countCompletedExercise(exercise.id) == 0) return@withTransaction false
+            values.validate(exercise.trackingType)
+            sessionDao.updateCompletedSetValues(setId, values.weightKg, values.reps, values.durationSeconds) > 0
+        }
+    }
+
+    override suspend fun addCompletedSet(sessionExerciseId: Long): Long? = coordinator.write {
+        database.withTransaction {
+            if (sessionDao.countCompletedExercise(sessionExerciseId) == 0) return@withTransaction null
+            val last = sessionDao.getLastSet(sessionExerciseId)
+            sessionDao.insertSet(SessionSetEntity(sessionExerciseId = sessionExerciseId,
+                position = sessionDao.nextSetPosition(sessionExerciseId), weightKg = last?.weightKg, reps = last?.reps,
+                durationSeconds = last?.durationSeconds, isCompleted = true))
+        }
+    }
+
+    override suspend fun removeCompletedSet(setId: Long): Boolean = coordinator.write {
+        database.withTransaction {
+            val exercise = sessionDao.getExerciseOfSet(setId) ?: return@withTransaction false
+            if (sessionDao.countCompletedExercise(exercise.id) == 0) return@withTransaction false
+            // Um treino concluído sempre mantém ao menos uma série (para esvaziá-lo, exclua o treino).
+            if (sessionDao.countCompletedSets(exercise.sessionId) <= 1) return@withTransaction false
+            sessionDao.deleteSet(setId)
+            if (sessionDao.countSets(exercise.id) == 0) sessionDao.deleteSessionExercise(exercise.id)
+            true
+        }
     }
 
     override suspend fun discardSession(sessionId: Long): Boolean {

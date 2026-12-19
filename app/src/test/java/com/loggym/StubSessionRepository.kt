@@ -27,6 +27,12 @@ open class StubSessionRepository : SessionRepository {
     override suspend fun reorderDraftExercisesByExerciseIds(sessionId: Long, orderedExerciseIds: List<Long>): Boolean = error("Escrita inesperada")
     override suspend fun renameDraftWorkout(sessionId: Long, workoutName: String): Boolean = error("Escrita inesperada")
     override suspend fun skipRest(sessionId: Long): Unit = error("Escrita inesperada")
-    override suspend fun finishSession(sessionId: Long): FinishSessionResult = error("Escrita inesperada")
+    override suspend fun finishSession(sessionId: Long, partial: Boolean): FinishSessionResult = error("Escrita inesperada")
+    override suspend fun deleteCompletedSession(sessionId: Long): Boolean = error("Escrita inesperada")
+    override suspend fun setSessionPartial(sessionId: Long, partial: Boolean): Boolean = error("Escrita inesperada")
+    override suspend fun updateCompletedSessionTimes(sessionId: Long, startedAt: java.time.Instant, finishedAt: java.time.Instant): Boolean = error("Escrita inesperada")
+    override suspend fun updateCompletedSet(setId: Long, values: com.loggym.domain.logic.SetValues): Boolean = error("Escrita inesperada")
+    override suspend fun addCompletedSet(sessionExerciseId: Long): Long? = error("Escrita inesperada")
+    override suspend fun removeCompletedSet(setId: Long): Boolean = error("Escrita inesperada")
     override suspend fun discardSession(sessionId: Long): Boolean = error("Escrita inesperada")
 }

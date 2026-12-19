@@ -33,7 +33,7 @@ class BackupFormatTest {
         for (enabled in listOf(false, true)) {
             val bytes = rewriteBackupHeader(encode()) { h -> JsonObject(h + ("preferences" to
                 JsonObject(h.getValue("preferences").jsonObject + ("autoCompleteEnabled" to JsonPrimitive(enabled))))) }
-            assertEquals(2, read(bytes).version)
+            assertEquals(BackupFormat.VERSION, read(bytes).version)
             assertEquals(enabled, read(bytes).preferences.autoCompleteEnabled)
         }
         val missing = rewriteBackupHeader(encode()) { h -> JsonObject(h + ("preferences" to
@@ -42,8 +42,17 @@ class BackupFormatTest {
     }
     @Test fun rejectsUnknownVersionAndCatalog() {
         val bytes = encode().toString(Charsets.UTF_8)
-        for (bad in listOf(bytes.replace("\"version\":2", "\"version\":3"), bytes.replace(BackupFormat.catalog, "unknown")))
+        for (bad in listOf(bytes.replace("\"version\":3", "\"version\":4"), bytes.replace(BackupFormat.catalog, "unknown")))
             assertTrue(runCatching { read(bad.toByteArray()) }.isFailure)
+    }
+    /** S15: arquivos v2 continuam importáveis; as linhas carregam a versão de origem para receber defaults. */
+    @Test fun v2RemainsReadableAndRowsCarryTheirSourceVersion() {
+        val row = BackupRow("plans", buildJsonObject { put("id", 1) })
+        val v2 = rewriteBackupHeader(encode(rows = sequenceOf(row))) { JsonObject(it + ("version" to JsonPrimitive(2))) }
+        var restored: BackupRow? = null
+        assertEquals(2, BackupFormat.read(v2.inputStream(), header = {}, row = { restored = it }).version)
+        assertEquals(2, restored!!.version)
+        assertEquals(BackupFormat.VERSION, header().version)
     }
     @Test fun requiresFooterAndChecksumAndNoTrailingData() {
         val bytes = encode()
@@ -54,7 +63,7 @@ class BackupFormatTest {
     }
     @Test fun rejectsDuplicateKeysMissingFieldsAndWrongTypes() {
         val text = encode().toString(Charsets.UTF_8)
-        listOf(text.replace("\"version\":2", "\"version\":2,\"version\":2"),
+        listOf(text.replace("\"version\":3", "\"version\":3,\"version\":3"),
             text.replace("\"magic\":\"LOGGYM_BACKUP\",", ""),
             text.replace("\"prefillEnabled\":false", "\"prefillEnabled\":\"false\""),
             text.replace(",\"autoCompleteEnabled\":false", ""),

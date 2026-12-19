@@ -21,6 +21,7 @@ import java.time.Clock
 class SessionMigrationTest {
     @Test fun migrationPreservesV1DraftHistoryAndForeignKeys() = migrate(1)
     @Test fun migrationPreservesV2DraftHistoryAndForeignKeys() = migrate(2)
+    @Test fun migrationPreservesV3DraftHistoryAndForeignKeys() = migrate(3)
     private fun migrate(version: Int) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "sprint2-migration-test.db"
@@ -39,7 +40,7 @@ class SessionMigrationTest {
                             val entity = entities.getJSONObject(i)
                             val table = entity.getString("tableName")
                             db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                            val indices = entity.getJSONArray("indices")
+                            val indices = entity.optJSONArray("indices") ?: org.json.JSONArray()
                             for (j in 0 until indices.length()) db.execSQL(indices.getJSONObject(j)
                                 .getString("createSql").replace("\${TABLE_NAME}", table))
                         }
@@ -61,7 +62,7 @@ class SessionMigrationTest {
                 execSQL("INSERT INTO session_sets (id,session_exercise_id,position,weight_kg,reps,is_completed) VALUES (1,1,0,22.5,8,1), (2,2,0,25,10,1)")
             }
         } finally { helper.close() }
-        val db = Room.databaseBuilder(context, LogGymDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+        val db = Room.databaseBuilder(context, LogGymDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
         try {
             val repository = SessionRepositoryImpl(db, db.sessionDao(), db.planDao(), Clock.systemUTC(), com.loggym.FakeUserPreferences())
             val draft = repository.observeDraft().first()!!
@@ -73,6 +74,9 @@ class SessionMigrationTest {
             assertEquals(SessionStatus.COMPLETED, history.status)
             assertEquals(25.0, history.exercises.single().sets.single().weightKg!!, 0.0)
             assertEquals(2000L, history.finishedAt!!.toEpochMilli())
+            // S15: treinos anteriores à migração 3→4 continuam completos.
+            assertFalse(history.isPartial)
+            assertFalse(repository.observeHistory().first().single().isPartial)
             assertEquals(3, db.planDao().getWorkoutWithExercises(1)!!.exercises.single().workoutExercise.targetSets)
             db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
         } finally { db.close(); context.deleteDatabase(name) }

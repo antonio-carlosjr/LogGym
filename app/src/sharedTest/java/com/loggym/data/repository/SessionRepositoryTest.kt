@@ -265,6 +265,83 @@ class SessionRepositoryTest {
         assertEquals(listOf(last.id, first.id), sessions.observeHistory().first().map { it.id })
     }
 
+    /** S15: agregados da linha do histórico distinguem volume nulo de zero e carregam a marcação parcial. */
+    @Test fun historyRowsAggregateCompletedSetsVolumeAndPartialFlag() = runBlocking {
+        val first = start()
+        sessions.saveSetAndSetCompleted(first.exercises[0].sets[0].id, SetValues(20.0, 10), true)
+        sessions.saveSetAndSetCompleted(first.exercises[0].sets[1].id, SetValues(null, 8), true)
+        sessions.saveSetAndSetCompleted(first.exercises[1].sets[0].id, SetValues(durationSeconds = 45), true)
+        assertEquals(FinishSessionResult.Finished, sessions.finishSession(first.id, partial = true))
+        clock.now = clock.now.plusSeconds(3_600)
+        val timedOnly = start()
+        sessions.saveSetAndSetCompleted(timedOnly.exercises[1].sets[0].id, SetValues(durationSeconds = 30), true)
+        sessions.finishSession(timedOnly.id)
+        val (latest, older) = sessions.observeHistory().first()
+        assertEquals(timedOnly.id, latest.id)
+        assertFalse(latest.isPartial)
+        assertEquals(1, latest.exerciseCount); assertEquals(1, latest.completedSetCount)
+        assertNull(latest.volumeKg)
+        assertTrue(older.isPartial)
+        assertEquals(2, older.exerciseCount); assertEquals(3, older.completedSetCount)
+        assertEquals(200.0, older.volumeKg!!, 0.0)
+        assertTrue(sessions.observeSession(first.id).first()!!.isPartial)
+    }
+
+    /** S15: exclusão e marcação parcial só atingem sessões concluídas; o pré-preenchimento recua ao treino anterior. */
+    @Test fun deletingCompletedSessionFallsBackPrefillAndNeverTouchesDrafts() = runBlocking {
+        val first = start()
+        sessions.saveSetAndSetCompleted(first.exercises[0].sets[0].id, SetValues(20.0, 10), true)
+        sessions.finishSession(first.id)
+        clock.now = clock.now.plusSeconds(60)
+        val second = start()
+        assertEquals(20.0, second.exercises[0].sets[0].weightKg!!, 0.0)
+        sessions.saveSetAndSetCompleted(second.exercises[0].sets[0].id, SetValues(30.0, 5), true)
+        sessions.finishSession(second.id)
+        clock.now = clock.now.plusSeconds(60)
+        val draft = start()
+        assertEquals(30.0, draft.exercises[0].sets[0].weightKg!!, 0.0)
+        assertFalse(sessions.deleteCompletedSession(draft.id))
+        assertFalse(sessions.setSessionPartial(draft.id, true))
+        assertFalse(draft().isPartial)
+        sessions.discardSession(draft.id)
+        assertTrue(sessions.setSessionPartial(second.id, true))
+        assertTrue(sessions.deleteCompletedSession(second.id))
+        assertFalse(sessions.deleteCompletedSession(second.id))
+        assertNull(sessions.observeSession(second.id).first())
+        assertEquals(listOf(first.id), sessions.observeHistory().first().map { it.id })
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM session_sets").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        assertEquals(20.0, start().exercises[0].sets[0].weightKg!!, 0.0)
+    }
+
+    @Test fun completedSessionTimesAndSetsCanBeEditedButNeverEmptiedOrDraftsTouched() = runBlocking {
+        val done = start()
+        val firstSet = done.exercises[0].sets[0].id
+        sessions.saveSetAndSetCompleted(firstSet, SetValues(20.0, 10), true)
+        sessions.finishSession(done.id)
+        // Horários: término antes do início é rejeitado; o válido é gravado.
+        val newStart = clock.now.minusSeconds(7_200); val newEnd = clock.now.minusSeconds(3_600)
+        assertTrue(runCatching { sessions.updateCompletedSessionTimes(done.id, newEnd, newStart) }.isFailure)
+        assertTrue(sessions.updateCompletedSessionTimes(done.id, newStart, newEnd))
+        sessions.observeSession(done.id).first()!!.let { assertEquals(newStart, it.startedAt); assertEquals(newEnd, it.finishedAt) }
+        // Séries: edição mantém concluída; adicionar copia a última; não remove a única restante.
+        assertTrue(sessions.updateCompletedSet(firstSet, SetValues(22.5, 8)))
+        assertFalse(sessions.removeCompletedSet(firstSet))
+        val added = sessions.addCompletedSet(done.exercises[0].id)!!
+        sessions.observeSession(done.id).first()!!.exercises[0].sets.let { sets ->
+            assertEquals(listOf(22.5, 22.5), sets.filter { it.isCompleted }.map { it.weightKg })
+            assertTrue(sets.first { it.id == added }.isCompleted)
+        }
+        assertTrue(sessions.removeCompletedSet(added))
+        assertEquals(1, sessions.observeHistory().first().single().completedSetCount)
+        // Rascunho nunca é alterado por estas operações.
+        clock.now = clock.now.plusSeconds(60)
+        val draft = start()
+        assertFalse(sessions.updateCompletedSessionTimes(draft.id, newStart, newEnd))
+        assertFalse(sessions.updateCompletedSet(draft.exercises[0].sets[0].id, SetValues(1.0, 1)))
+        assertNull(sessions.addCompletedSet(draft.exercises[0].id))
+        assertFalse(sessions.removeCompletedSet(draft.exercises[0].sets[0].id))
+    }
+
     @Test fun clearAffectsOnlySelectedOccurrenceAndPreservesRestPlanAndHistory() = runBlocking {
         val before = start()
         val weight = before.exercises[0]

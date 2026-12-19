@@ -64,6 +64,19 @@ fun SessionEntity.toSummary() = SessionSummary(
     workoutName = workoutName,
     startedAt = startedAt,
     finishedAt = finishedAt,
+    isPartial = isPartial,
+)
+
+fun com.loggym.data.local.dao.SessionHistoryRow.toSummary() = SessionSummary(
+    id = id,
+    planName = planName,
+    workoutName = workoutName,
+    startedAt = startedAt,
+    finishedAt = finishedAt,
+    isPartial = isPartial,
+    exerciseCount = exerciseCount,
+    completedSetCount = completedSets,
+    volumeKg = volumeKg?.let { java.math.BigDecimal.valueOf(it).setScale(2, java.math.RoundingMode.HALF_UP).toDouble() },
 )
 
 fun SessionWithExercises.toDomain() = Session(
@@ -76,6 +89,7 @@ fun SessionWithExercises.toDomain() = Session(
     restTimer = restTimerOf(session),
     exercises = exercises.map { it.toDomain() }.sortedBy { it.position },
     sourceWorkoutId = session.sourceWorkoutId,
+    isPartial = session.isPartial,
 )
 
 internal fun SessionExerciseWithSets.toDomain() = SessionExercise(

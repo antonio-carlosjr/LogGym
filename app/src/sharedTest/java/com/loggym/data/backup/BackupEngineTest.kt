@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import java.io.IOException
 import java.time.*
 import java.util.UUID
+import kotlinx.serialization.json.*
 
 @RunWith(AndroidJUnit4::class)
 class BackupEngineTest {
@@ -122,6 +123,32 @@ class BackupEngineTest {
         assertFalse(preferences.snapshot().settings.prefillEnabled)
         assertEquals(1, sessions.observeHistory().first().size)
         assertTrue(db.planDao().observePlans().first().any { it.name == "Plano original" })
+    }
+    /** S15: backup v2 (sem `is_partial`) restaura com treinos completos; v3 preserva a marcação parcial. */
+    @Test fun v2BackupRestoresWithDefaultsAndV3PreservesPartialFlag() = runBlocking {
+        fixture()
+        val completed = sessions.observeHistory().first().single()
+        assertTrue(sessions.setSessionPartial(completed.id, true))
+        val current = exported(BackupMode.FULL)
+        assertTrue(engine.restore(current))
+        assertTrue(sessions.observeHistory().first().single().isPartial)
+        val t = exported(BackupMode.FULL)
+        val file = engine.file(t, "import")
+        val lines = file.readText().trimEnd('\n').split('\n').map { line ->
+            val obj = BackupFormat.json.parseToJsonElement(line).jsonObject
+            if (obj.getValue("recordType").jsonPrimitive.content != "sessions") line
+            else JsonObject(obj + ("data" to JsonObject(obj.getValue("data").jsonObject - "is_partial"))).toString()
+        }
+        val body = lines.dropLast(1).joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8)
+        val end = BackupFormat.json.parseToJsonElement(lines.last()).jsonObject
+        val footer = JsonObject(end + ("data" to JsonObject(end.getValue("data").jsonObject + ("sha256" to JsonPrimitive(BackupFormat.sha(body))))))
+        file.writeBytes(rewriteBackupHeader(body + (footer.toString() + "\n").toByteArray(Charsets.UTF_8)) {
+            JsonObject(it + ("version" to JsonPrimitive(2)))
+        })
+        assertEquals(1L, summary(t).sessions)
+        assertTrue(engine.restore(t))
+        assertFalse(sessions.observeHistory().first().single().isPartial)
+        assertNotNull(sessions.observeDraft().first())
     }
     @Test fun withoutHistoryRemovesDestinationDraftAndHistoryButKeepsPlansAndPreferences() = runBlocking {
         fixture(); val t = exported(BackupMode.WITHOUT_HISTORY)

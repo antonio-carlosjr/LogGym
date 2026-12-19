@@ -20,6 +20,8 @@ data class Session(
     val exercises: List<SessionExercise>,
     /** Referência fraca à divisão de origem (sem FK); usada na Home para indicar o treino em andamento. */
     val sourceWorkoutId: Long? = null,
+    /** S15: registro parcial (somente sessões concluídas). */
+    val isPartial: Boolean = false,
 ) {
     val completedSetCount: Int get() = exercises.sumOf { it.completedSetCount }
     val pendingSetCount: Int get() = exercises.sumOf { exercise -> exercise.sets.count { !it.isCompleted } }
@@ -56,4 +58,10 @@ data class SessionSummary(
     val workoutName: String,
     val startedAt: Instant,
     val finishedAt: Instant?,
+    /** S15: registro parcial conta presença, mas não métricas. */
+    val isPartial: Boolean = false,
+    val exerciseCount: Int = 0,
+    val completedSetCount: Int = 0,
+    /** Volume Load das séries concluídas de carga/repetições; nulo quando nada contribuiu (distinto de 0). */
+    val volumeKg: Double? = null,
 )

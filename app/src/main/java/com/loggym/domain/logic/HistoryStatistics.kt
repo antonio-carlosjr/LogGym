@@ -13,9 +13,10 @@ object HistoryStatistics {
     /**
      * [sessions] deve conter apenas sessões finalizadas. As janelas são móveis: incluem sessões
      * iniciadas no intervalo fechado [now − janela, now]; início futuro (relógio ajustado) não conta.
+     * S15: registros parciais contam presença (total, janelas, último treino), mas não entram na duração média.
      */
     fun overview(sessions: List<SessionSummary>, now: Instant): HistoryOverview {
-        val durations = sessions.mapNotNull { session ->
+        val durations = sessions.filterNot { it.isPartial }.mapNotNull { session ->
             session.finishedAt?.let { Duration.between(session.startedAt, it) }?.takeUnless { it.isNegative }?.seconds
         }
         return HistoryOverview(
