@@ -71,7 +71,7 @@ class AppThemeWalkthroughTest {
         waitFor("Novo exercício"); capture("05-exercises")
         click("Novo exercício"); waitFor("Nome"); capture("06-exercise-create"); click("Cancelar")
         tab("statistics"); waitFor("Resumo"); capture("06b-statistics")
-        tab("history"); waitFor("Força e estabilidade"); capture("07-history")
+        tab("history"); openLatestHistoryMonth(); waitFor("Força e estabilidade"); capture("07-history")
         click("Força e estabilidade"); waitFor("Detalhes do treino"); capture("08-history-detail"); back()
         tab("settings"); waitFor("Aparência"); capture("09-settings")
         compose.scrollToNode("Backup e restauração"); capture("10-backup")
@@ -108,6 +108,16 @@ class AppThemeWalkthroughTest {
     }
     private fun back() { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); compose.waitForIdle() }
     private fun waitFor(text: String) = compose.waitForNode(text)
+
+    /** S15: o histórico abre no mês atual; a fixture histórica pode estar num mês anterior. */
+    private fun openLatestHistoryMonth() {
+        val jump = "Ir para o último treino"
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(jump).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("Força e estabilidade").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (compose.onAllNodesWithText(jump).fetchSemanticsNodes().isNotEmpty()) click(jump)
+    }
     private fun click(text: String) = compose.clickNode(text)
     private fun openSet(index: Int, exercise: String) = compose.openSetTile(index, exercise)
 }
