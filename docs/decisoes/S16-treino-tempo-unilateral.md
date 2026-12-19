@@ -76,3 +76,11 @@ Registro: 19/12/2026. Implementação autorizada pelo responsável (plano aprova
 
 ## Verificação
 Os resultados de automação e do emulador ficam registrados na seção S16 de [SPRINTS](../SPRINTS.md). A homologação manual é do responsável.
+
+## Ajustes da 0.6.1 (feedback do Henrique, 19/12/2026)
+- **A cor segue a divisão:** trocar a cor no plano atualiza `sessions.workout_color` de todos os treinos daquela divisão (`source_workout_id`), inclusive o rascunho. Histórico, mapa de frequência e calendário mudam junto. Se a divisão for excluída, os treinos mantêm a última cor.
+- **Paleta com 16 cores.** Os índices 0–7 não mudam.
+- **Cor automática pela posição da divisão no plano** (1ª, 2ª, 3ª…). Antes era um hash do nome, e divisões diferentes repetiam a cor (no demo, Pull e Legs ficavam iguais). O histórico obtém a posição pela divisão de origem; se ela não existe mais, volta ao nome.
+- **Legenda "menos / mais" removida** do mapa. O tom continua indicando a intensidade.
+- **Tons do mapa mais fortes:** 45/65/85/100% (antes 35/55/75/100%).
+

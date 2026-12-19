@@ -457,8 +457,6 @@
     <string name="history_set_per_side">por lado</string>
     <string name="set_tile_summary_right">Direita: %1$s repetições, %2$s kg</string>
     <string name="set_tile_summary_right_time">Direita: %1$s segundos</string>
-    <string name="activity_legend_less">menos</string>
-    <string name="activity_legend_more">mais</string>
     <string name="activity_top_workout">Divisão mais frequente: %1$s</string>
     <string name="workout_color_change">Cor de %1$s</string>
     <string name="workout_color_title">Cor de %1$s</string>

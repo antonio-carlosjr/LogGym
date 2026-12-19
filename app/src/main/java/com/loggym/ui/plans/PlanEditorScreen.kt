@@ -402,7 +402,7 @@ private fun WorkoutCard(
             ) {
                 // S16: cor da divisão (mapa de frequência e calendário).
                 var pickingColor by remember(workout.id) { mutableStateOf(false) }
-                val resolved = com.loggym.domain.model.WorkoutColors.resolve(workout.color, workout.name)
+                val resolved = com.loggym.domain.model.WorkoutColors.resolve(workout.color, workout.position, workout.name)
                 IconButton(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("plan-workout-color-${workout.id}"),
                     onClick = { pickingColor = true }) {
                     Box(Modifier.size(20.dp).background(com.loggym.ui.theme.WorkoutPalette.color(resolved), CircleShape)
@@ -718,7 +718,7 @@ private fun ApplyToDraftDialog(
     )
 }
 
-/** S16: oito cores fixas da paleta ou "Automática" (estável pelo nome da divisão). */
+/** S16: cores fixas da paleta (16 desde a 0.6.1) ou "Automática" (estável pelo nome da divisão). */
 @Composable
 private fun WorkoutColorDialog(name: String, current: Int?, resolved: Int, onPick: (Int?) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(

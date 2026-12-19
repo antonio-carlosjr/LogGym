@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.luminance
 import com.loggym.domain.model.WorkoutColors
 
 /**
- * S16: paleta das divisões (índice gravado em `workouts.color`). Tons médios no claro e claros no escuro,
+ * S16: paleta das divisões (16 cores desde a 0.6.1) (índice gravado em `workouts.color`). Tons médios no claro e claros no escuro,
  * todos com contraste ≥ 3:1 contra a superfície do respectivo tema para as células do mapa.
  */
 object WorkoutPalette {
@@ -21,6 +21,15 @@ object WorkoutPalette {
         Color(0xFF6A1B9A), // roxo
         Color(0xFF8D6E00), // ocre
         Color(0xFFC62828), // vermelho
+        // 0.6.1: oito cores a mais (os índices 0–7 continuam iguais).
+        Color(0xFF1565C0), // azul
+        Color(0xFF00695C), // verde-azulado
+        Color(0xFF558B2F), // verde-limão
+        Color(0xFFD84315), // laranja queimado
+        Color(0xFF6D4C41), // marrom
+        Color(0xFF4527A0), // violeta
+        Color(0xFF0277BD), // azul-claro
+        Color(0xFF455A64), // cinza-azulado
     )
     private val dark = listOf(
         Color(0xFF9FA8DA),
@@ -31,6 +40,14 @@ object WorkoutPalette {
         Color(0xFFCE93D8),
         Color(0xFFFFD54F),
         Color(0xFFEF9A9A),
+        Color(0xFF64B5F6),
+        Color(0xFF4DB6AC),
+        Color(0xFFAED581),
+        Color(0xFFFF8A65),
+        Color(0xFFBCAAA4),
+        Color(0xFFB39DDB),
+        Color(0xFF4FC3F7),
+        Color(0xFFB0BEC5),
     )
 
     init { check(light.size == WorkoutColors.COUNT && dark.size == WorkoutColors.COUNT) }
@@ -42,5 +59,5 @@ object WorkoutPalette {
     }
 
     /** Opacidade da célula por nível de intensidade (1–4). */
-    fun levelAlpha(level: Int): Float = when (level) { 1 -> 0.35f; 2 -> 0.55f; 3 -> 0.75f; else -> 1f }
+    fun levelAlpha(level: Int): Float = when (level) { 1 -> 0.45f; 2 -> 0.65f; 3 -> 0.85f; else -> 1f }
 }

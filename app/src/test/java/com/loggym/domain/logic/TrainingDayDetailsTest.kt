@@ -44,5 +44,9 @@ class TrainingDayDetailsTest {
         assertEquals(WorkoutColors.resolve(null, "Push"), WorkoutColors.resolve(null, "  push "))
         assertEquals(5, WorkoutColors.resolve(5, "Push"))
         assertTrue(WorkoutColors.resolve(99, "Push") in 0 until WorkoutColors.COUNT)
+        // 0.6.1: automática pela posição no plano — divisões vizinhas nunca repetem cor.
+        assertEquals(listOf(0, 1, 2), (0..2).map { WorkoutColors.resolve(null, it, "x") })
+        assertEquals(7, WorkoutColors.resolve(7, 0, "x"))
+        assertEquals(WorkoutColors.resolve(null, "Push"), WorkoutColors.resolve(null, null, "Push"))
     }
 }

@@ -67,18 +67,7 @@ fun ActivityCard(activity: ActivitySummary, modifier: Modifier = Modifier) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(first.monthTitle(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.weight(1f))
-                    // S16: escala de intensidade (menos → mais) e parcial com contorno.
-                    Text(stringResource(R.string.activity_legend_less), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(4.dp))
-                    (1..4).forEach { level ->
-                        Box(Modifier.padding(horizontal = 1.dp).size(10.dp).background(
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = WorkoutPalette.levelAlpha(level)), RoundedCornerShape(2.dp)))
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.activity_legend_more), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(LogGymSpacing.small))
+                    // Parcial com contorno (0.6.1: sem a escala menos/mais).
                     Legend(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f), stringResource(R.string.activity_legend_partial), outlined = true)
                     Spacer(Modifier.width(LogGymSpacing.small))
                     Text(last.monthTitle(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
