@@ -59,7 +59,7 @@ interface SessionDao {
      */
     @Query("""
         SELECT s.id AS id, s.plan_name AS planName, s.workout_name AS workoutName, s.started_at AS startedAt,
-            s.finished_at AS finishedAt, s.is_partial AS isPartial,
+            s.finished_at AS finishedAt, s.is_partial AS isPartial, s.workout_color AS workoutColor,
             (SELECT COUNT(*) FROM session_exercises se WHERE se.session_id = s.id) AS exerciseCount,
             (SELECT COUNT(*) FROM session_sets ss INNER JOIN session_exercises se ON se.id = ss.session_exercise_id
                 WHERE se.session_id = s.id AND ss.is_completed = 1) AS completedSets,
@@ -355,4 +355,5 @@ data class SessionHistoryRow(
     val exerciseCount: Int,
     val completedSets: Int,
     val volumeKg: Double?,
+    val workoutColor: Int? = null,
 )

@@ -67,6 +67,7 @@ fun SessionEntity.toSummary() = SessionSummary(
     startedAt = startedAt,
     finishedAt = finishedAt,
     isPartial = isPartial,
+    workoutColor = com.loggym.domain.model.WorkoutColors.resolve(workoutColor, workoutName),
 )
 
 fun com.loggym.data.local.dao.SessionHistoryRow.toSummary() = SessionSummary(
@@ -79,6 +80,7 @@ fun com.loggym.data.local.dao.SessionHistoryRow.toSummary() = SessionSummary(
     exerciseCount = exerciseCount,
     completedSetCount = completedSets,
     volumeKg = volumeKg?.let { java.math.BigDecimal.valueOf(it).setScale(2, java.math.RoundingMode.HALF_UP).toDouble() },
+    workoutColor = com.loggym.domain.model.WorkoutColors.resolve(workoutColor, workoutName),
 )
 
 fun SessionWithExercises.toDomain() = Session(

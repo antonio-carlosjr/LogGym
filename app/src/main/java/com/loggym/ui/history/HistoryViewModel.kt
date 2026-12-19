@@ -33,6 +33,8 @@ data class HistoryUiState(
     val month: YearMonth = YearMonth.from(LocalDate.of(1970, 1, 1)),
     val monthRange: ClosedRange<YearMonth> = month..month,
     val days: Map<LocalDate, TrainingDayStatus> = emptyMap(),
+    /** S16: cor (índice) da divisão principal de cada dia treinado. */
+    val dayColors: Map<LocalDate, Int> = emptyMap(),
     val selectedDate: LocalDate? = null,
     val visible: List<SessionSummary> = emptyList(),
     /** Mês do treino mais recente, oferecido quando o mês visível está vazio. */
@@ -105,6 +107,7 @@ class HistoryViewModel @Inject constructor(
             month = visibleMonth,
             monthRange = range,
             days = days,
+            dayColors = TrainingDays.details(sessions, zone).mapValues { it.value.color },
             selectedDate = selected,
             visible = visible,
             latestMonth = sessions.firstOrNull()?.let { YearMonth.from(TrainingDays.dayOf(it.startedAt, zone)) },

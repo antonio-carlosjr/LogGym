@@ -230,6 +230,11 @@ class PlanEditorViewModel @Inject constructor(
     }
 
     /** RF-44. */
+    fun setWorkoutColor(workout: Workout, color: Int?) {
+        if (workout.color == color) return
+        operations.launch { planRepository.setWorkoutColor(workout.id, color) }
+    }
+
     fun moveWorkout(workout: Workout, offset: Int) {
         val workouts = plan?.workouts ?: return
         val reordered = workouts.moved(workouts.indexOfFirst { it.id == workout.id }, offset) ?: return

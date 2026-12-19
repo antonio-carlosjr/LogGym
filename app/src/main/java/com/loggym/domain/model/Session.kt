@@ -75,4 +75,6 @@ data class SessionSummary(
     val completedSetCount: Int = 0,
     /** Volume Load das séries concluídas de carga/repetições; nulo quando nada contribuiu (distinto de 0). */
     val volumeKg: Double? = null,
+    /** S16: índice resolvido da cor da divisão (snapshot; automática pelo nome quando nula). */
+    val workoutColor: Int = WorkoutColors.resolve(null, workoutName),
 )
