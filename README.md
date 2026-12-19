@@ -16,9 +16,9 @@ A especificação funcional de referência (RF-01 a RF-148) está em [`especific
 | Build | Gradle 9.8 (wrapper) + Android Gradle Plugin 9 |
 | UI | Jetpack Compose + Material 3 (identidade visual A5 / Índigo Técnico) |
 | Navegação | Navigation Compose com rotas tipadas (`kotlinx.serialization`) e 5 abas raiz |
-| Persistência | Room 2.8 (SQLite, esquema **v3** exportado em `app/schemas/`) |
+| Persistência | Room 2.8 (SQLite, esquema **v4** exportado em `app/schemas/`) |
 | Preferências e estado local | DataStore Preferences (onboarding, preferências do app e cronômetro de rascunho `draft_session_timer`) |
-| Backup | Formato `.loggym` público **v2** via SAF (sem criptografia, com SHA-256 e `PersistenceCoordinator`) |
+| Backup | Formato `.loggym` público **v3** (importa v2) via SAF (sem criptografia, com SHA-256 e `PersistenceCoordinator`) |
 | Injeção de dependência | Hilt (KSP) |
 | Assincronismo | Coroutines + Flow |
 | Testes | JUnit 4, Robolectric, Compose UI Test e testes instrumentados |
@@ -174,6 +174,7 @@ O cronômetro não usa `ForegroundService`. Ao marcar uma série, o repositório
 | Sprint 12 (Etapa A) | 5 abas (`Início`, `Planos`, `Estatísticas`, `Histórico`, `Ajustes`), sub-abas `Planos \| Exercícios`, feedback na pílula da navbar (PR #23) | [S12-etapa-a](docs/decisoes/S12-etapa-a-navegacao-estatisticas.md) |
 | Sprint 13 (Etapa B) | Reformulação da Home (`WorkoutCard`, `DraftCard` com exercícios concluídos e edição focada `focusWorkoutId`) (PR #24) | [S13-etapa-b](docs/decisoes/S13-etapa-b-home.md) |
 | Sprint 14 (Etapa C) | Reordenação fluida pela alça com autoscroll, cabeçalho simplificado, `SessionSummaryCard` (`Volume Load`) e `draft_session_timer` (PR #25) | [S14-etapa-c](docs/decisoes/S14-etapa-c-execucao.md) |
+| Sprint 15 | Histórico com calendário mensal, lista compacta, registro parcial e exclusão de treinos (Room v4, Backup v3) | [S15-historico](docs/decisoes/S15-historico.md) |
 | Release assinado | Configuração externa pronta; chave definitiva/custódia, TalkBack abrangente e aceite coletivo pendentes | [RELEASE](docs/RELEASE.md) |
 
 O histórico detalhado de planejamento e decisões está em [`docs/SPRINTS.md`](docs/SPRINTS.md) e [`docs/TAREFAS.md`](docs/TAREFAS.md). Para demonstração ponta a ponta, consulte [`docs/DEMONSTRACAO.md`](docs/DEMONSTRACAO.md) e o arquivo de dados em [`docs/demo/README.md`](docs/demo/README.md).

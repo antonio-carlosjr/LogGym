@@ -200,3 +200,15 @@ RF-163–166 continuam com contratos da S7, sem novas animações. [Resultados S
 | RF-170 | Resumo do exercício no painel individual | [SessionDao](../app/src/main/java/com/loggym/data/local/dao/SessionDao.kt), [SessionRepositoryImpl](../app/src/main/java/com/loggym/data/repository/SessionRepositoryImpl.kt), [ExerciseHistoryViewModel](../app/src/main/java/com/loggym/ui/history/ExerciseHistoryViewModel.kt) | [ExerciseHistoryRepositoryTest](../app/src/sharedTest/java/com/loggym/data/repository/ExerciseHistoryRepositoryTest.kt), [ExerciseHistoryViewModelTest](../app/src/test/java/com/loggym/ui/history/ExerciseHistoryViewModelTest.kt) |
 
 [Contrato e resultados S10](decisoes/S10-estatisticas.md); [roteiro manual](HOMOLOGACAO-S10.md) pendente.
+
+## Acréscimos S15
+
+| RF | Entrega | Código | Evidência |
+| --- | --- | --- | --- |
+| RF-171 | Calendário mensal e lista compacta do histórico | [TrainingDays](../app/src/main/java/com/loggym/domain/logic/TrainingDays.kt), [TrainingMonthCalendar](../app/src/main/java/com/loggym/ui/components/TrainingMonthCalendar.kt), [HistoryScreen](../app/src/main/java/com/loggym/ui/history/HistoryScreen.kt) | [TrainingDaysTest](../app/src/test/java/com/loggym/domain/logic/TrainingDaysTest.kt), [HistoryViewModelTest](../app/src/test/java/com/loggym/ui/history/HistoryViewModelTest.kt) |
+| RF-172 | Exclusão de treino concluído com confirmação | [SessionDao](../app/src/main/java/com/loggym/data/local/dao/SessionDao.kt), [SessionRepositoryImpl](../app/src/main/java/com/loggym/data/repository/SessionRepositoryImpl.kt) | [SessionRepositoryTest](../app/src/sharedTest/java/com/loggym/data/repository/SessionRepositoryTest.kt), [HistoryViewModelTest](../app/src/test/java/com/loggym/ui/history/HistoryViewModelTest.kt) |
+| RF-173 | Registro parcial (presença sem métricas) | [Migrations](../app/src/main/java/com/loggym/data/local/Migrations.kt), [HistoryStatistics](../app/src/main/java/com/loggym/domain/logic/HistoryStatistics.kt), [BackupColumns](../app/src/main/java/com/loggym/data/backup/BackupColumns.kt) | [HistoryStatisticsTest](../app/src/test/java/com/loggym/domain/logic/HistoryStatisticsTest.kt), [SessionMigrationTest](../app/src/sharedTest/java/com/loggym/data/local/SessionMigrationTest.kt), [BackupEngineTest](../app/src/sharedTest/java/com/loggym/data/backup/BackupEngineTest.kt) |
+| RF-174 | Detalhe resumido com séries compactas | [HistoryDetailScreen](../app/src/main/java/com/loggym/ui/history/HistoryDetailScreen.kt), [HistorySetContent](../app/src/main/java/com/loggym/ui/history/HistorySetContent.kt) | [HistoryFormatTest](../app/src/test/java/com/loggym/ui/util/HistoryFormatTest.kt), E2E do histórico |
+
+O RF-128 foi revisto: as séries continuam imutáveis; exclusão e metadado parcial são permitidos ([decisão S15](decisoes/S15-historico.md)).
+
